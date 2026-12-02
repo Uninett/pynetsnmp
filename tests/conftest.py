@@ -25,9 +25,12 @@ V3_AUTH_PROTOCOL = "SHA"
 V3_AUTH_PASSWORD = "authpass123"
 V3_PRIV_PROTOCOL = "AES"
 V3_PRIV_PASSWORD = "privpass123"
-# RFC 3411 text format. Like most real engine IDs, it has NUL bytes early on.
+# The engine IDs use the RFC 3411 text format. Like most real engine IDs, they
+# have NUL bytes early on.
 SNMPSIM_ENGINE_ID = "8000000004" + b"pynetsnmp".hex()
+SNMPD_ENGINE_ID = "8000000004" + b"snmpd".hex()
 RECORDED_SYSNAME = "simagent.example.org"  # in snmp_fixtures/public.snmprec
+SNMPD_SYSNAME = "testagent"
 # snmpsim runs in its own Python 3.11 environment, since it is very slow on
 # Python 3.13+ (https://github.com/lextudio/pysnmp/issues/223). It needs pysmi
 # and cryptography, but does not declare them as dependencies. It does not pin
@@ -106,6 +109,37 @@ def snmpsim(tmp_path_factory):
         )
 
 
+@pytest.fixture(scope="session")
+def snmpd(tmp_path_factory):
+    """Runs net-snmp's own agent on loopback, for tests that need its exact
+    protocol behaviour, such as its SNMPv3 reports.
+
+    Apart from sysName, it serves data about the host it runs on.
+    """
+    # Debian leaves /usr/sbin out of ordinary users' PATH
+    binary = which("snmpd", path=f"{os.environ.get('PATH', '')}:/usr/sbin")
+    if not binary:
+        _skip_or_fail_in_ci("snmpd is needed for this test")
+    ipv6 = _has_ipv6_loopback()
+    port = _find_free_udp_port(ipv6)
+    workdir = tmp_path_factory.mktemp("snmpd")
+    config = _write_snmpd_config(workdir, port, ipv6)
+    # Logging to stderr lets pytest show why snmpd failed to start
+    command = [binary, "-f", "-C", "-c", str(config), "-Le"]
+    # A private persistent directory keeps snmpd away from the host's net-snmp
+    # state. It must not hold the config, since snmpd saves a snmpd.conf there.
+    persistent_dir = workdir / "persistent"
+    persistent_dir.mkdir()
+    env = {**os.environ, "SNMP_PERSISTENT_DIR": str(persistent_dir)}
+    with _running_agent(command, port, env):
+        yield SnmpAgent(
+            port=port,
+            engine_id=SNMPD_ENGINE_ID,
+            ipv6=ipv6,
+            sysname=SNMPD_SYSNAME.encode(),
+        )
+
+
 def _skip_or_fail_in_ci(reason: str) -> NoReturn:
     """Skips the test, except on CI, where a skipped harness would pass silently"""
     if os.environ.get("CI"):
@@ -144,6 +178,25 @@ def _is_free_on_ipv6_loopback(port: int) -> bool:
                 raise
             return False
     return True
+
+
+def _write_snmpd_config(workdir: Path, port: int, ipv6: bool) -> Path:
+    addresses = [f"udp:{IPV4_LOOPBACK}:{port}"]
+    if ipv6:
+        addresses.append(f"udp6:[{IPV6_LOOPBACK}]:{port}")
+    config = workdir / "agent.conf"
+    config.write_text(
+        f"""\
+agentaddress {",".join(addresses)}
+rocommunity {COMMUNITY} {IPV4_LOOPBACK}
+rocommunity6 {COMMUNITY} {IPV6_LOOPBACK}
+createUser {V3_USER} {V3_AUTH_PROTOCOL} {V3_AUTH_PASSWORD} {V3_PRIV_PROTOCOL} {V3_PRIV_PASSWORD}
+rouser {V3_USER} priv
+exactEngineID 0x{SNMPD_ENGINE_ID}
+sysname {SNMPD_SYSNAME}
+"""
+    )
+    return config
 
 
 def _build_snmpsim_command(port: int, ipv6: bool, cache_dir: Path) -> list[str]:
