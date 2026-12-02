@@ -262,7 +262,10 @@ class AgentProxy(object):
             if isinstance(value, tuple):
                 value = asOidStr(value)
             result.append((oid, value))
-        if len(result)==1 and result[0][0] not in oids_requested:
+        # An agent sends usmStats counters as error indications only in REPORT
+        # PDUs. A walk may also land on one, in an ordinary RESPONSE.
+        if (pdu.command == SNMP_MSG_REPORT and len(result) == 1
+                and result[0][0] not in oids_requested):
             usmStatsOidStr = asOidStr(result[0][0])
             if usmStatsOidStr in USM_STATS_OIDS:
                 msg = USM_STATS_OIDS.get(usmStatsOidStr)
