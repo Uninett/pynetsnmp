@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import itertools
 import os
 import signal
 import socket
@@ -25,10 +26,17 @@ V3_AUTH_PROTOCOL = "SHA"
 V3_AUTH_PASSWORD = "authpass123"
 V3_PRIV_PROTOCOL = "AES"
 V3_PRIV_PASSWORD = "privpass123"
-# The engine IDs use the RFC 3411 text format. Like most real engine IDs, they
-# have NUL bytes early on.
-SNMPSIM_ENGINE_ID = "8000000004" + b"pynetsnmp".hex()
-SNMPD_ENGINE_ID = "8000000004" + b"snmpd".hex()
+
+
+def _text_engine_id(text: bytes) -> str:
+    """Returns an engine ID in the RFC 3411 text format, as hex. Like most real
+    engine IDs, it has NUL bytes early on.
+    """
+    return "8000000004" + text.hex()
+
+
+SNMPSIM_ENGINE_ID = _text_engine_id(b"pynetsnmp")
+SNMPD_ENGINE_ID = _text_engine_id(b"snmpd")
 RECORDED_SYSNAME = "simagent.example.org"  # in snmp_fixtures/public.snmprec
 SNMPD_SYSNAME = "testagent"
 # snmpsim runs in its own Python 3.11 environment, since it is very slow on
@@ -122,6 +130,29 @@ def snmpd(tmp_path_factory):
 
     Apart from sysName, it serves data about the host it runs on.
     """
+    with _running_snmpd(tmp_path_factory, SNMPD_ENGINE_ID) as agent:
+        yield agent
+
+
+@pytest.fixture
+def fresh_snmpd(tmp_path_factory):
+    """Like snmpd, but runs an agent for this test only, with an engine ID that no
+    other test uses.
+
+    net-snmp caches what it learns about an engine, such as its boots and time, for
+    the whole process. A fresh engine ID lets a test observe that learning.
+    """
+    engine_id = _text_engine_id(f"fresh{next(_fresh_engine_numbers)}".encode())
+    with _running_snmpd(tmp_path_factory, engine_id) as agent:
+        yield agent
+
+
+_fresh_engine_numbers = itertools.count()
+
+
+@contextmanager
+def _running_snmpd(tmp_path_factory: pytest.TempPathFactory, engine_id: str):
+    """Runs snmpd for as long as the context lasts, yielding its SnmpAgent"""
     # Debian leaves /usr/sbin out of ordinary users' PATH
     binary = which("snmpd", path=f"{os.environ.get('PATH', '')}:/usr/sbin")
     if not binary:
@@ -129,7 +160,7 @@ def snmpd(tmp_path_factory):
     ipv6 = _has_ipv6_loopback()
     port = _find_free_udp_port(ipv6)
     workdir = tmp_path_factory.mktemp("snmpd")
-    config = _write_snmpd_config(workdir, port, ipv6)
+    config = _write_snmpd_config(workdir, port, ipv6, engine_id)
     # Logging to stderr lets pytest show why snmpd failed to start
     command = [binary, "-f", "-C", "-c", str(config), "-Le"]
     # A private persistent directory keeps snmpd away from the host's net-snmp
@@ -140,7 +171,7 @@ def snmpd(tmp_path_factory):
     with _running_agent(command, port, env):
         yield SnmpAgent(
             port=port,
-            engine_id=SNMPD_ENGINE_ID,
+            engine_id=engine_id,
             ipv6=ipv6,
             sysname=SNMPD_SYSNAME.encode(),
         )
@@ -186,7 +217,7 @@ def _is_free_on_ipv6_loopback(port: int) -> bool:
     return True
 
 
-def _write_snmpd_config(workdir: Path, port: int, ipv6: bool) -> Path:
+def _write_snmpd_config(workdir: Path, port: int, ipv6: bool, engine_id: str) -> Path:
     addresses = [f"udp:{IPV4_LOOPBACK}:{port}"]
     if ipv6:
         addresses.append(f"udp6:[{IPV6_LOOPBACK}]:{port}")
@@ -198,7 +229,7 @@ rocommunity {COMMUNITY} {IPV4_LOOPBACK}
 rocommunity6 {COMMUNITY} {IPV6_LOOPBACK}
 createUser {V3_USER} {V3_AUTH_PROTOCOL} {V3_AUTH_PASSWORD} {V3_PRIV_PROTOCOL} {V3_PRIV_PASSWORD}
 rouser {V3_USER} auth
-exactEngineID 0x{SNMPD_ENGINE_ID}
+exactEngineID 0x{engine_id}
 sysname {SNMPD_SYSNAME}
 """
     )
