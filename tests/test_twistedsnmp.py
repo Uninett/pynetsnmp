@@ -10,6 +10,9 @@ SYSOBJECTID = ".1.3.6.1.2.1.1.2.0"
 SYSNAME = ".1.3.6.1.2.1.1.5.0"
 SYSLOCATION = ".1.3.6.1.2.1.1.6.0"
 IFDESCR = ".1.3.6.1.2.1.2.2.1.2"
+USM_STATS_NOT_IN_TIME_WINDOWS = ".1.3.6.1.6.3.15.1.1.2.0"
+USM_STATS_UNKNOWN_USER_NAMES = ".1.3.6.1.6.3.15.1.1.3.0"
+USM_STATS_UNKNOWN_ENGINE_IDS = ".1.3.6.1.6.3.15.1.1.4.0"
 IFDESCR_TABLE = {
     IFDESCR: {
         f"{IFDESCR}.1": b"lo",
@@ -61,6 +64,29 @@ class TestAgentProxyWalk:
     ):
         proxy = open_proxy(snmpsim)
         assert await proxy.walk(SYSNAME) == {SYSLOCATION: b"Somewhere in /dev/null"}
+
+    @pytest.mark.parametrize(
+        "start, counter",
+        [
+            pytest.param(
+                USM_STATS_NOT_IN_TIME_WINDOWS,
+                USM_STATS_UNKNOWN_USER_NAMES,
+                id="unknownUserNames",
+            ),
+            pytest.param(
+                USM_STATS_UNKNOWN_USER_NAMES,
+                USM_STATS_UNKNOWN_ENGINE_IDS,
+                id="unknownEngineIDs",
+            ),
+        ],
+    )
+    @pytest_twisted.ensureDeferred
+    async def test_when_next_oid_is_a_usm_stats_counter_then_it_should_return_it(
+        self, snmpd, open_proxy, start, counter
+    ):
+        proxy = open_proxy(snmpd)
+        result = await proxy.walk(start)
+        assert list(result) == [counter]
 
 
 class TestAgentProxyGetTable:
