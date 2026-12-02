@@ -75,11 +75,17 @@ class SnmpAgent:
         """Returns net-snmp command line options for an SNMPv1 or v2c session"""
         return (f"-{version}", "-c", self.community)
 
-    def v3_args(self) -> tuple[str, ...]:
-        """Returns net-snmp command line options for an SNMPv3 authPriv session"""
-        args = ("-v3", "-l", "authPriv", "-u", V3_USER)
+    def v3_args(self, security_level: str = "authPriv") -> tuple[str, ...]:
+        """Returns net-snmp command line options for an SNMPv3 session with
+        security level authPriv or authNoPriv.
+
+        authNoPriv only works against the snmpd fixture: the snmpsim user requires
+        privacy.
+        """
+        args = ("-v3", "-l", security_level, "-u", V3_USER)
         args += ("-a", V3_AUTH_PROTOCOL, "-A", V3_AUTH_PASSWORD)
-        args += ("-x", V3_PRIV_PROTOCOL, "-X", V3_PRIV_PASSWORD)
+        if security_level == "authPriv":
+            args += ("-x", V3_PRIV_PROTOCOL, "-X", V3_PRIV_PASSWORD)
         if self.v3_context:
             args += ("-n", self.v3_context)
         return args
@@ -191,7 +197,7 @@ agentaddress {",".join(addresses)}
 rocommunity {COMMUNITY} {IPV4_LOOPBACK}
 rocommunity6 {COMMUNITY} {IPV6_LOOPBACK}
 createUser {V3_USER} {V3_AUTH_PROTOCOL} {V3_AUTH_PASSWORD} {V3_PRIV_PROTOCOL} {V3_PRIV_PASSWORD}
-rouser {V3_USER} priv
+rouser {V3_USER} auth
 exactEngineID 0x{SNMPD_ENGINE_ID}
 sysname {SNMPD_SYSNAME}
 """
