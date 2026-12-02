@@ -8,6 +8,7 @@ SYSOBJECTID = (1, 3, 6, 1, 2, 1, 1, 2, 0)
 SYSNAME = (1, 3, 6, 1, 2, 1, 1, 5, 0)
 SYSLOCATION = (1, 3, 6, 1, 2, 1, 1, 6, 0)
 MISSING = (1, 3, 6, 1, 2, 1, 1, 5, 1)
+SNMPENGINEID = (1, 3, 6, 1, 6, 3, 10, 2, 1, 1, 0)
 
 
 class TestSessionSget:
@@ -64,6 +65,22 @@ class TestSessionSget:
             "-v2c", "-c", "unknown", "-r", "0", "-t", "1", snmpsim.ipv4_peer
         )
         assert session.sget([SYSNAME]) is None
+
+
+class TestSessionSgetFromNetSnmpAgent:
+    def test_when_using_snmpv3_then_it_should_return_the_value(
+        self, snmpd, open_session
+    ):
+        session = open_session(*snmpd.v3_args(), snmpd.ipv4_peer)
+        assert session.sget([SYSNAME]) == {SYSNAME: snmpd.sysname}
+
+    def test_when_asking_for_the_engine_id_then_it_should_return_the_configured_one(
+        self, snmpd, open_session
+    ):
+        session = open_session(*snmpd.v3_args(), snmpd.ipv4_peer)
+        assert session.sget([SNMPENGINEID]) == {
+            SNMPENGINEID: bytes.fromhex(snmpd.engine_id)
+        }
 
 
 @pytest.fixture
