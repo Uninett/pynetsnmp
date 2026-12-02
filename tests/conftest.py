@@ -1,11 +1,14 @@
 """Fixtures that run local SNMP agents for the tests to query"""
 
+from __future__ import annotations
+
 import errno
 import os
 import signal
 import socket
 import subprocess
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import which
@@ -93,11 +96,7 @@ def snmpsim(tmp_path_factory):
     port = _find_free_udp_port(ipv6)
     cache_dir = tmp_path_factory.mktemp("snmpsim-cache")
     command = _build_snmpsim_command(port, ipv6, cache_dir)
-    # uvx runs snmpsim as a grandchild of this process. A new session puts the
-    # whole tree in one process group that teardown can kill.
-    proc = subprocess.Popen(command, start_new_session=True)
-    try:
-        _wait_for_agent(proc, port)
+    with _running_agent(command, port):
         yield SnmpAgent(
             port=port,
             engine_id=SNMPSIM_ENGINE_ID,
@@ -105,8 +104,6 @@ def snmpsim(tmp_path_factory):
             sysname=RECORDED_SYSNAME.encode(),
             v3_context=COMMUNITY,
         )
-    finally:
-        _kill_process_group(proc)
 
 
 def _skip_or_fail_in_ci(reason: str) -> NoReturn:
@@ -170,6 +167,19 @@ def _build_snmpsim_command(port: int, ipv6: bool, cache_dir: Path) -> list[str]:
     if ipv6:
         command.append(f"--agent-udpv6-endpoint=[{IPV6_LOOPBACK}]:{port}")
     return command
+
+
+@contextmanager
+def _running_agent(command: list[str], port: int, env: dict | None = None):
+    """Runs an agent process for as long as the context lasts"""
+    # A new session puts the process, and any children it starts (as uvx does),
+    # in one process group that teardown can kill
+    proc = subprocess.Popen(command, env=env, start_new_session=True)
+    try:
+        _wait_for_agent(proc, port)
+        yield
+    finally:
+        _kill_process_group(proc)
 
 
 def _wait_for_agent(proc: subprocess.Popen, port: int):
