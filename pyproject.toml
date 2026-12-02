@@ -36,5 +36,18 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/Uninett/pynetsnmp"
 
+[dependency-groups]
+test = [
+    "pytest",
+    "pytest-twisted",
+]
+
 [tool.setuptools.packages.find]
 include = ["pynetsnmp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Twisted's default epoll reactor raises EBADF when AgentProxy.close() lets
+# net-snmp close a socket before the reactor stops watching it (issue #19).
+# The asyncio reactor's selector ignores that error.
+addopts = "--reactor=asyncio"
