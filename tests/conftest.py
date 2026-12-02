@@ -1,0 +1,214 @@
+"""Fixtures that run local SNMP agents for the tests to query"""
+
+import errno
+import os
+import signal
+import socket
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from shutil import which
+from typing import NoReturn
+
+import pytest
+
+FIXTURE_DIR = Path(__file__).parent / "snmp_fixtures"
+IPV4_LOOPBACK = "127.0.0.1"
+IPV6_LOOPBACK = "::1"
+COMMUNITY = "public"
+V3_USER = "testuser"
+V3_AUTH_PROTOCOL = "SHA"
+V3_AUTH_PASSWORD = "authpass123"
+V3_PRIV_PROTOCOL = "AES"
+V3_PRIV_PASSWORD = "privpass123"
+# RFC 3411 text format. Like most real engine IDs, it has NUL bytes early on.
+SNMPSIM_ENGINE_ID = "8000000004" + b"pynetsnmp".hex()
+RECORDED_SYSNAME = "simagent.example.org"  # in snmp_fixtures/public.snmprec
+# snmpsim runs in its own Python 3.11 environment, since it is very slow on
+# Python 3.13+ (https://github.com/lextudio/pysnmp/issues/223). It needs pysmi
+# and cryptography, but does not declare them as dependencies. It does not pin
+# pysnmp either, and SNMPv3 privacy fails with pysnmp 7.1.34.
+SNMPSIM = "snmpsim==1.2.0"
+SNMPSIM_EXTRAS = ("pysnmp==7.1.27", "pysmi==2.0.0", "cryptography==46.0.7")
+AGENT_STARTUP_TIMEOUT = 60  # seconds; uvx may have to download snmpsim first
+# An SNMPv2c GET of sysName.0 with community "public", BER-encoded by hand, so
+# that checking whether an agent is up does not depend on the library under test
+SYSNAME_GET_REQUEST = bytes.fromhex(
+    "302602010104067075626c6963a019020101020100020100300e300c06082b060102010105000500"
+)
+
+
+@dataclass(frozen=True)
+class SnmpAgent:
+    """Describes how to reach a local test agent"""
+
+    port: int
+    engine_id: str
+    ipv6: bool
+    sysname: bytes
+    community: str = COMMUNITY
+    v3_context: str = ""
+    ipv4_address: str = IPV4_LOOPBACK
+    ipv6_address: str = IPV6_LOOPBACK
+
+    @property
+    def ipv4_peer(self) -> str:
+        return f"{self.ipv4_address}:{self.port}"
+
+    @property
+    def ipv6_peer(self) -> str:
+        return f"udp6:[{self.ipv6_address}]:{self.port}"
+
+    def require_ipv6(self):
+        """Skips the calling test if this agent does not listen on IPv6 loopback"""
+        if not self.ipv6:
+            pytest.skip("IPv6 loopback is not available")
+
+    def community_args(self, version: str = "v2c") -> tuple[str, ...]:
+        """Returns net-snmp command line options for an SNMPv1 or v2c session"""
+        return (f"-{version}", "-c", self.community)
+
+    def v3_args(self) -> tuple[str, ...]:
+        """Returns net-snmp command line options for an SNMPv3 authPriv session"""
+        args = ("-v3", "-l", "authPriv", "-u", V3_USER)
+        args += ("-a", V3_AUTH_PROTOCOL, "-A", V3_AUTH_PASSWORD)
+        args += ("-x", V3_PRIV_PROTOCOL, "-X", V3_PRIV_PASSWORD)
+        if self.v3_context:
+            args += ("-n", self.v3_context)
+        return args
+
+
+@pytest.fixture(scope="session")
+def snmpsim(tmp_path_factory):
+    """Runs snmpsim on loopback, serving the recordings in snmp_fixtures.
+
+    snmpsim picks the recording by community, or for SNMPv3 by context name. The
+    returned agent's v3_args() therefore select the context that matches the
+    community.
+    """
+    if not which("uvx"):
+        _skip_or_fail_in_ci("uvx is needed to run snmpsim")
+    ipv6 = _has_ipv6_loopback()
+    port = _find_free_udp_port(ipv6)
+    cache_dir = tmp_path_factory.mktemp("snmpsim-cache")
+    command = _build_snmpsim_command(port, ipv6, cache_dir)
+    # uvx runs snmpsim as a grandchild of this process. A new session puts the
+    # whole tree in one process group that teardown can kill.
+    proc = subprocess.Popen(command, start_new_session=True)
+    try:
+        _wait_for_agent(proc, port)
+        yield SnmpAgent(
+            port=port,
+            engine_id=SNMPSIM_ENGINE_ID,
+            ipv6=ipv6,
+            sysname=RECORDED_SYSNAME.encode(),
+            v3_context=COMMUNITY,
+        )
+    finally:
+        _kill_process_group(proc)
+
+
+def _skip_or_fail_in_ci(reason: str) -> NoReturn:
+    """Skips the test, except on CI, where a skipped harness would pass silently"""
+    if os.environ.get("CI"):
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
+def _has_ipv6_loopback() -> bool:
+    try:
+        # Creating the socket fails if the kernel has no IPv6 at all
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
+            sock.bind((IPV6_LOOPBACK, 0))
+    except OSError:
+        return False
+    return True
+
+
+def _find_free_udp_port(ipv6: bool) -> int:
+    """Returns a UDP port that is free on IPv4 loopback, and on IPv6 loopback if
+    requested
+    """
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind((IPV4_LOOPBACK, 0))
+            port = sock.getsockname()[1]
+        if not ipv6 or _is_free_on_ipv6_loopback(port):
+            return port
+
+
+def _is_free_on_ipv6_loopback(port: int) -> bool:
+    with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.bind((IPV6_LOOPBACK, port))
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            return False
+    return True
+
+
+def _build_snmpsim_command(port: int, ipv6: bool, cache_dir: Path) -> list[str]:
+    command = ["uvx", "--python=3.11"]
+    command += [f"--with={requirement}" for requirement in SNMPSIM_EXTRAS]
+    command += [f"--from={SNMPSIM}", "snmpsim-command-responder"]
+    # A private index cache: snmpsim trusts any index newer than its recording,
+    # even one left truncated by a simulator killed while writing it
+    command += ["--log-level=error", f"--cache-dir={cache_dir}"]
+    # Everything after --v3-engine-id configures that engine, so it must come first
+    command += [
+        f"--v3-engine-id={SNMPSIM_ENGINE_ID}",
+        f"--data-dir={FIXTURE_DIR}",
+        f"--agent-udpv4-endpoint={IPV4_LOOPBACK}:{port}",
+        f"--v3-user={V3_USER}",
+        f"--v3-auth-proto={V3_AUTH_PROTOCOL}",
+        f"--v3-auth-key={V3_AUTH_PASSWORD}",
+        f"--v3-priv-proto={V3_PRIV_PROTOCOL}",
+        f"--v3-priv-key={V3_PRIV_PASSWORD}",
+    ]
+    if ipv6:
+        command.append(f"--agent-udpv6-endpoint=[{IPV6_LOOPBACK}]:{port}")
+    return command
+
+
+def _wait_for_agent(proc: subprocess.Popen, port: int):
+    """Waits until the agent process answers SNMP queries on port"""
+    deadline = time.monotonic() + AGENT_STARTUP_TIMEOUT
+    while not _agent_answers(port):
+        if proc.poll() is not None:
+            pytest.fail(
+                f"Agent process exited prematurely (exit code {proc.returncode})"
+            )
+        if time.monotonic() > deadline:
+            pytest.fail(f"Agent did not answer within {AGENT_STARTUP_TIMEOUT} seconds")
+        time.sleep(0.5)
+
+
+def _agent_answers(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(1)
+        # Connecting makes recv() fail at once on an ICMP port unreachable,
+        # instead of waiting out the timeout
+        sock.connect((IPV4_LOOPBACK, port))
+        try:
+            sock.send(SYSNAME_GET_REQUEST)
+            sock.recv(1500)
+        except OSError:
+            return False
+    return True
+
+
+def _kill_process_group(proc: subprocess.Popen):
+    """Kills the process group led by proc, then reaps proc.
+
+    proc must lead its own process group, e.g. by having been started with
+    start_new_session=True. Processes that are already gone are ignored.
+    """
+    # A session leader's pid is also its process group id. Unlike
+    # os.getpgid(proc.pid), using it directly still works after proc is reaped.
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
