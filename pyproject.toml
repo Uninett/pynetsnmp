@@ -36,5 +36,11 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/Uninett/pynetsnmp"
 
+[dependency-groups]
+test = [
+    "pytest",
+    "pytest-twisted",
+]
+
 [tool.setuptools.packages.find]
 include = ["pynetsnmp*"]
