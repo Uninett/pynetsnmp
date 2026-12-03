@@ -9,6 +9,10 @@ of pynetsnmp came under the care of Uninett, and later Sikt.
 
 ## [Unreleased]
 
+### Added
+
+- `Session.security_engine_id` and `AgentProxy.security_engine_id` return the SNMPv3 security engine ID a session uses, whether given with `-e` or discovered. Reading the `netsnmp_session` field directly cuts the ID off at its first NUL byte ([#15](https://github.com/Uninett/pynetsnmp/issues/15))
+
 ### Fixed
 
 - `AgentProxy` now raises the new `UnknownEngineIDError`, a subclass of `Snmpv3Error`, when an SNMPv3 agent reports that it does not recognise the request's security engine ID. Previously, at the authNoPriv security level, such a report came back as a successful result, so that `getTable()` returned an empty table ([#16](https://github.com/Uninett/pynetsnmp/issues/16))
