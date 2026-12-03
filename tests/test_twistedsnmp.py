@@ -171,6 +171,19 @@ class TestAgentProxyWithGivenEngineId:
             await proxy.get([SYSNAME])
 
 
+class TestAgentProxySecurityEngineId:
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_was_discovered_then_it_should_return_all_of_it(
+        self, snmpd, open_proxy
+    ):
+        proxy = open_proxy(snmpd, "v3")
+        await proxy.get([SYSNAME])
+        assert proxy.security_engine_id == bytes.fromhex(snmpd.engine_id)
+
+    def test_when_proxy_is_not_open_then_it_should_return_none(self):
+        assert AgentProxy("127.0.0.1").security_engine_id is None
+
+
 @pytest.fixture
 def open_proxy():
     """Returns a function that opens agent proxies to a test agent, and closes
