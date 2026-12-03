@@ -1,9 +1,13 @@
 """Tests for the asynchronous operations of pynetsnmp.twistedsnmp.AgentProxy"""
 
+import logging
+from contextlib import suppress
+
 import pytest
 import pytest_twisted
 from engine_ids import text_engine_id
-from twisted.internet import error
+from twisted.internet import error, reactor, task
+from twisted.logger import globalLogPublisher
 
 from pynetsnmp import netsnmp
 from pynetsnmp.twistedsnmp import AgentProxy, UnknownEngineIDError
@@ -170,6 +174,21 @@ class TestAgentProxyWithGivenEngineId:
         with pytest.raises(error.TimeoutError):
             await proxy.get([SYSNAME])
 
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_is_stale_then_it_should_log_no_errors(
+        self, fresh_snmpd, open_proxy, security_level, logged_errors
+    ):
+        # Known, so that net-snmp passes the report on whatever its version
+        await _discover_engine_id(fresh_snmpd, open_proxy, security_level)
+        args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
+        proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args)
+        with suppress(UnknownEngineIDError):
+            await proxy.get([SYSNAME])
+        # Let the reactor run what else the report has scheduled
+        await task.deferLater(reactor, 0.1, lambda: None)
+        assert logged_errors() == []
+
 
 class TestAgentProxySecurityEngineId:
     @pytest_twisted.ensureDeferred
@@ -205,6 +224,30 @@ def open_proxy():
     yield _open
     for proxy in proxies:
         proxy.close()
+
+
+@pytest.fixture
+def logged_errors(caplog):
+    """Returns a function that returns the errors logged so far in the test.
+
+    These include errors logged through Twisted's logger, such as errors raised
+    by calls the reactor runs. Those do not reach Python's logging. An error
+    the reactor logs after an earlier test has ended counts against this one.
+    """
+    failures = []
+
+    def _observe(event):
+        if "log_failure" in event:
+            failures.append(event["log_failure"])
+
+    globalLogPublisher.addObserver(_observe)
+
+    def _errors():
+        records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        return [r.getMessage() for r in records] + [repr(f.value) for f in failures]
+
+    yield _errors
+    globalLogPublisher.removeObserver(_observe)
 
 
 async def _read_usm_stats(agent, open_proxy):
