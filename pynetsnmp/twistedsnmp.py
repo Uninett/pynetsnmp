@@ -196,6 +196,22 @@ def _usm_stats_error(usm_stats_oid):
     return USM_STATS_ERRORS.get(usm_stats_oid, Snmpv3Error)(message)
 
 
+def _fire_unless_called(deferred, result):
+    """Fires a request's deferred with a result or a Failure, unless it has
+    already fired.
+
+    A report does not always tell which request it is about. Every waiting
+    request then fails, but all except one may still get a response or time
+    out later.
+    """
+    if deferred.called:
+        return
+    if isinstance(result, failure.Failure):
+        deferred.errback(result)
+    else:
+        deferred.callback(result)
+
+
 class AgentProxy(object):
     """The public methods on AgentProxy (get, walk, getbulk) expect input OIDs
     to be strings, and the result they produce is a dictionary.  The 
@@ -284,8 +300,8 @@ class AgentProxy(object):
                 usmStatsOidStr = None
 
             for d in (d for d, rOids in self.defers.values() if not d.called):
-                error = _usm_stats_error(usmStatsOidStr)
-                reactor.callLater(0, d.errback, failure.Failure(error))
+                error = failure.Failure(_usm_stats_error(usmStatsOidStr))
+                reactor.callLater(0, _fire_unless_called, d, error)
 
             return
 
@@ -299,8 +315,8 @@ class AgentProxy(object):
                 and result[0][0] not in oids_requested):
             usmStatsOidStr = asOidStr(result[0][0])
             if usmStatsOidStr in USM_STATS_OIDS:
-                error = _usm_stats_error(usmStatsOidStr)
-                reactor.callLater(0, d.errback, failure.Failure(error))
+                error = failure.Failure(_usm_stats_error(usmStatsOidStr))
+                reactor.callLater(0, _fire_unless_called, d, error)
                 return
             elif usmStatsOidStr == ".1.3.6.1.6.3.15.1.1.2.0":
                 # we may get a subsequent snmp result with the correct value
@@ -313,17 +329,19 @@ class AgentProxy(object):
             if pdu.errstat in (SNMP_ERR_NOACCESS, 
                                SNMP_ERR_RESOURCEUNAVAILABLE, 
                                SNMP_ERR_AUTHORIZATIONERROR,):
-                reactor.callLater(0, d.errback, failure.Failure(SnmpError(message)))
+                error = failure.Failure(SnmpError(message))
+                reactor.callLater(0, _fire_unless_called, d, error)
                 return
             else:
                 result = []
                 self._log.warning(message + '. OIDS: %s', oids_requested)
 
-        reactor.callLater(0, d.callback, result)
+        reactor.callLater(0, _fire_unless_called, d, result)
 
     def timeout_(self, reqid):
         d = self._signSafePop(self.defers, reqid)[0]
-        reactor.callLater(0, d.errback, failure.Failure(TimeoutError()))
+        error = failure.Failure(TimeoutError())
+        reactor.callLater(0, _fire_unless_called, d, error)
 
     def _getCmdLineArgs(self):
         if not self.cmdLineArgs:
