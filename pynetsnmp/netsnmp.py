@@ -463,6 +463,8 @@ def _callback(operation, sp, reqid, pdu, magic):
             sess.callback(pdu.contents)
         elif operation == NETSNMP_CALLBACK_OP_TIMED_OUT:
             sess.timeout(reqid)
+        elif operation == NETSNMP_CALLBACK_OP_SEC_ERROR:
+            sess.sec_error(reqid, pdu.contents)
         else:
             _getLogger("callback").error("Unknown operation: %d", operation)
     except Exception as ex:
@@ -708,6 +710,14 @@ class Session(object):
 
     def timeout(self, reqid):
         pass
+
+    def sec_error(self, reqid, pdu):
+        """Called when an SNMPv3 security error has ended a request.
+
+        pdu is usually the REPORT PDU that ended it, such as one about a wrong
+        password. For most reports, callback() has already been called with it.
+        """
+        self._log.debug("SNMPv3 security error ended request %s", reqid)
 
     def _create_request(self, packetType):
         return lib.snmp_pdu_create(packetType)
