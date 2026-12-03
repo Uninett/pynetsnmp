@@ -16,6 +16,7 @@ from shutil import which
 from typing import NoReturn
 
 import pytest
+from engine_ids import text_engine_id
 
 FIXTURE_DIR = Path(__file__).parent / "snmp_fixtures"
 IPV4_LOOPBACK = "127.0.0.1"
@@ -28,15 +29,8 @@ V3_PRIV_PROTOCOL = "AES"
 V3_PRIV_PASSWORD = "privpass123"
 
 
-def _text_engine_id(text: bytes) -> str:
-    """Returns an engine ID in the RFC 3411 text format, as hex. Like most real
-    engine IDs, it has NUL bytes early on.
-    """
-    return "8000000004" + text.hex()
-
-
-SNMPSIM_ENGINE_ID = _text_engine_id(b"pynetsnmp")
-SNMPD_ENGINE_ID = _text_engine_id(b"snmpd")
+SNMPSIM_ENGINE_ID = text_engine_id(b"pynetsnmp")
+SNMPD_ENGINE_ID = text_engine_id(b"snmpd")
 RECORDED_SYSNAME = "simagent.example.org"  # in snmp_fixtures/public.snmprec
 SNMPD_SYSNAME = "testagent"
 # snmpsim runs in its own Python 3.11 environment, since it is very slow on
@@ -142,7 +136,7 @@ def fresh_snmpd(tmp_path_factory):
     net-snmp caches what it learns about an engine, such as its boots and time, for
     the whole process. A fresh engine ID lets a test observe that learning.
     """
-    engine_id = _text_engine_id(f"fresh{next(_fresh_engine_numbers)}".encode())
+    engine_id = text_engine_id(f"fresh{next(_fresh_engine_numbers)}".encode())
     with _running_snmpd(tmp_path_factory, engine_id) as agent:
         yield agent
 

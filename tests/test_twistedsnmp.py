@@ -2,6 +2,7 @@
 
 import pytest
 import pytest_twisted
+from engine_ids import text_engine_id
 from twisted.internet import error
 
 from pynetsnmp.twistedsnmp import AgentProxy, UnknownEngineIDError
@@ -20,7 +21,7 @@ IFDESCR_TABLE = {
         f"{IFDESCR}.3": b"eth1",
     }
 }
-STALE_ENGINE_ID = "8000000004" + b"stale".hex()
+STALE_ENGINE_ID = text_engine_id(b"stale")
 OPERATIONS = {
     "get": lambda proxy: proxy.get([SYSNAME]),
     "walk": lambda proxy: proxy.walk(SYSNAME),
