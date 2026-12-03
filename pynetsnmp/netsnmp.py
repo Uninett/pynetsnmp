@@ -681,6 +681,28 @@ class Session(object):
         del sessionMap[id(self)]
         self._log.debug("Session closed session_id=%s", id(self))
 
+    @property
+    def security_engine_id(self):
+        """The SNMPv3 security engine ID this session uses, as bytes.
+
+        This is the ID passed with -e, or the one net-snmp discovered on the first
+        request. It is None for a session that is not open, has not discovered an
+        engine ID yet, or is not an SNMPv3 session. A given ID is returned as is,
+        even when the agent does not recognise it.
+        """
+        if not self.sess:
+            return None
+        session = self.sess.contents
+        if not session.securityEngineIDLen:
+            return None
+        # The field is mapped as a c_char_p, which ctypes cuts off at the first NUL
+        # byte. Engine IDs usually have NUL bytes early on, so read it by length.
+        address = addressof(session) + netsnmp_session.securityEngineID.offset
+        buffer_address = c_void_p.from_address(address).value
+        if not buffer_address:
+            return None
+        return string_at(buffer_address, session.securityEngineIDLen)
+
     def callback(self, pdu):
         pass
 
