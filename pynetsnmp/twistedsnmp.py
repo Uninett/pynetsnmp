@@ -380,6 +380,16 @@ class AgentProxy(object):
             self.session = None
         updateReactor()
 
+    @property
+    def security_engine_id(self):
+        """The SNMPv3 security engine ID of this proxy's session, as bytes, or None.
+
+        See netsnmp.Session.security_engine_id.
+        """
+        if self.session is None:
+            return None
+        return self.session.security_engine_id
+
     def _get(self, oids, timeout=None, retryCount=None):
         d = defer.Deferred()
         try:
