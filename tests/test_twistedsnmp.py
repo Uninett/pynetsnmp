@@ -2,6 +2,7 @@
 
 import pytest
 import pytest_twisted
+from engine_ids import text_engine_id
 from twisted.internet import error
 
 from pynetsnmp import netsnmp
@@ -21,7 +22,7 @@ IFDESCR_TABLE = {
         f"{IFDESCR}.3": b"eth1",
     }
 }
-STALE_ENGINE_ID = "8000000004" + b"stale".hex()
+STALE_ENGINE_ID = text_engine_id(b"stale")
 # Before 5.9.5, net-snmp looks up the user of an incoming report by the agent's
 # real engine ID. So it drops a report about a stale one, unless the process
 # knows the real ID from discovery or from a session that was given it. 5.9.5
