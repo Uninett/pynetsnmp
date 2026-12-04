@@ -383,6 +383,11 @@ lib.snmpv3_get_report_type.restype = c_int
 
 lib.snmp_api_errstring.argtypes = [c_int]
 lib.snmp_api_errstring.restype = c_char_p
+# A function object of pynetsnmp's own. Callers such as NAV redeclare what
+# the shared lib.snmp_api_errstring returns.
+_snmp_api_errstring = lib['snmp_api_errstring']
+_snmp_api_errstring.argtypes = [c_int]
+_snmp_api_errstring.restype = c_char_p
 
 
 class UnknownType(Exception):
@@ -461,10 +466,23 @@ def getResult(pdu, log):
 
 
 class SnmpError(Exception):
+    """An error from net-snmp.
 
-    def __init__(self, why):
+    When Session.open() cannot open a session, snmp_errno is net-snmp's error
+    code, and errno the system error number net-snmp recorded with it. That
+    errno may be left over from an earlier, unrelated call. Both are None
+    when net-snmp recorded nothing, and for other errors.
+    """
+
+    # Defaults for subclasses that skip __init__(), such as ArgumentParseError
+    errno = None
+    snmp_errno = None
+
+    def __init__(self, why, errno=None, snmp_errno=None):
         lib.snmp_perror(why)
         Exception.__init__(self, why)
+        self.errno = errno
+        self.snmp_errno = snmp_errno
 
 
 class SnmpTimeoutError(Exception):
@@ -596,7 +614,7 @@ class Session(object):
         ref = byref(sess)
         self.sess = lib.snmp_open(ref)
         if not self.sess:
-            raise SnmpError('snmp_open')
+            raise _open_error(sess)
 
     def awaitTraps(self, peername, fileno=-1, pre_parse_callback=None, debug=False):
         if _netsnmp_version >= (5, 3):
@@ -822,6 +840,24 @@ class Session(object):
         self._log.debug("walk: send_status=%s", send_status)
         self._handle_send_status(req, send_status, 'walk')
         return req.contents.reqid
+
+
+def _open_error(sess):
+    """Returns the error for a session that snmp_open() could not open.
+
+    net-snmp leaves the cause in the session it was given.
+    """
+    # Like net-snmp's own snmp_error(): its message, then the system error in
+    # parentheses
+    why = 'snmp_open'
+    if sess.s_snmp_errno:
+        message = _snmp_api_errstring(sess.s_snmp_errno)
+        why += ': ' + message.decode('utf-8', 'replace')
+    if sess.s_errno:
+        why += ' (%s)' % os.strerror(sess.s_errno)
+    return SnmpError(
+        why, errno=sess.s_errno or None, snmp_errno=sess.s_snmp_errno or None
+    )
 
 
 MAXFD = 1024
