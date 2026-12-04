@@ -152,6 +152,7 @@ class UnknownEngineIDError(Snmpv3Error):
     """
 
 
+USM_STATS_NOT_IN_TIME_WINDOWS = ".1.3.6.1.6.3.15.1.1.2.0"
 USM_STATS_UNKNOWN_ENGINE_IDS = ".1.3.6.1.6.3.15.1.1.4.0"
 
 USM_STATS_OIDS = {
@@ -175,6 +176,9 @@ USM_STATS_OIDS = {
     USM_STATS_UNKNOWN_ENGINE_IDS:
     "packet referenced an unknown security engine ID",
 
+    USM_STATS_NOT_IN_TIME_WINDOWS:
+    "packet was not in the agent's time window, check the agent's engine boots and time",
+
 }
 
 # Reports that deserve a more specific error than Snmpv3Error
@@ -194,6 +198,22 @@ def _usm_stats_error(usm_stats_oid):
     default_message = "packet dropped (OID: {0})".format(usm_stats_oid)
     message = USM_STATS_OIDS.get(usm_stats_oid, default_message)
     return USM_STATS_ERRORS.get(usm_stats_oid, Snmpv3Error)(message)
+
+
+def _fire_unless_called(deferred, result):
+    """Fires a request's deferred with a result or a Failure, unless it has
+    already fired.
+
+    A report does not always tell which request it is about. Every waiting
+    request then fails, but all except one may still get a response or time
+    out later.
+    """
+    if deferred.called:
+        return
+    if isinstance(result, failure.Failure):
+        deferred.errback(result)
+    else:
+        deferred.callback(result)
 
 
 class AgentProxy(object):
@@ -267,7 +287,7 @@ class AgentProxy(object):
             for usmStatsOid, count in response:
                 usmStatsOidStr = asOidStr(usmStatsOid)
 
-                if usmStatsOidStr == ".1.3.6.1.6.3.15.1.1.2.0":
+                if usmStatsOidStr == USM_STATS_NOT_IN_TIME_WINDOWS:
                     # Some devices use usmStatsNotInTimeWindows as a normal part of the SNMPv3 handshake (JIRA-1565)
                     # net-snmp automatically retries the request with the previous request_id and the values for
                     # msgAuthoritativeEngineBoots and msgAuthoritativeEngineTime from this error packet
@@ -284,8 +304,8 @@ class AgentProxy(object):
                 usmStatsOidStr = None
 
             for d in (d for d, rOids in self.defers.values() if not d.called):
-                error = _usm_stats_error(usmStatsOidStr)
-                reactor.callLater(0, d.errback, failure.Failure(error))
+                error = failure.Failure(_usm_stats_error(usmStatsOidStr))
+                reactor.callLater(0, _fire_unless_called, d, error)
 
             return
 
@@ -298,14 +318,14 @@ class AgentProxy(object):
         if (pdu.command == SNMP_MSG_REPORT and len(result) == 1
                 and result[0][0] not in oids_requested):
             usmStatsOidStr = asOidStr(result[0][0])
-            if usmStatsOidStr in USM_STATS_OIDS:
-                error = _usm_stats_error(usmStatsOidStr)
-                reactor.callLater(0, d.errback, failure.Failure(error))
-                return
-            elif usmStatsOidStr == ".1.3.6.1.6.3.15.1.1.2.0":
-                # we may get a subsequent snmp result with the correct value
-                # if not the timeout will be called at some point
+            if usmStatsOidStr == USM_STATS_NOT_IN_TIME_WINDOWS:
+                # net-snmp retries the request. When it runs out of retries, it
+                # calls sec_error() after this, to end the request.
                 self.defers[pdu.reqid] = (d, oids_requested)
+                return
+            elif usmStatsOidStr in USM_STATS_OIDS:
+                error = failure.Failure(_usm_stats_error(usmStatsOidStr))
+                reactor.callLater(0, _fire_unless_called, d, error)
                 return
         if pdu.errstat != netsnmp.SNMP_ERR_NOERROR:
             pduError = PDU_ERRORS.get(pdu.errstat, 'Unknown error (%d)' % pdu.errstat)
@@ -313,17 +333,59 @@ class AgentProxy(object):
             if pdu.errstat in (SNMP_ERR_NOACCESS, 
                                SNMP_ERR_RESOURCEUNAVAILABLE, 
                                SNMP_ERR_AUTHORIZATIONERROR,):
-                reactor.callLater(0, d.errback, failure.Failure(SnmpError(message)))
+                error = failure.Failure(SnmpError(message))
+                reactor.callLater(0, _fire_unless_called, d, error)
                 return
             else:
                 result = []
                 self._log.warning(message + '. OIDS: %s', oids_requested)
 
-        reactor.callLater(0, d.callback, result)
+        reactor.callLater(0, _fire_unless_called, d, result)
 
     def timeout_(self, reqid):
         d = self._signSafePop(self.defers, reqid)[0]
-        reactor.callLater(0, d.errback, failure.Failure(TimeoutError()))
+        error = failure.Failure(TimeoutError())
+        reactor.callLater(0, _fire_unless_called, d, error)
+
+    def sec_error(self, reqid, pdu):
+        """netsnmp session callback for an SNMPv3 security error that ended a
+        request.
+
+        pdu is usually the report that ended it. callback() has then already
+        been called with that report, and has failed the request. The exception
+        is a notInTimeWindow report: net-snmp retries the request, so callback()
+        keeps it waiting. When net-snmp runs out of retries, it drops the
+        request, and no response or timeout follows. The request must then fail
+        here.
+        """
+        deferreds = self._pop_requests_ended_by(reqid)
+        if not deferreds:
+            return
+        response = netsnmp.getResult(pdu, self._log)
+        usm_stats_oid = asOidStr(response[0][0]) if response else None
+        for d in deferreds:
+            error = failure.Failure(_usm_stats_error(usm_stats_oid))
+            # Like callback(), leave firing to the reactor. Firing from within
+            # net-snmp's callback can crash the process, e.g. when a callback
+            # closes the session.
+            reactor.callLater(0, _fire_unless_called, d, error)
+
+    def _pop_requests_ended_by(self, reqid):
+        """Returns the deferreds of the requests a security error may have
+        ended. A request found by its ID is removed from the waiting ones.
+        """
+        if reqid == 0:
+            # An agent reports with request ID 0 when it cannot decrypt the
+            # request, so there is no telling which request ended. Like
+            # callback(), fail every waiting request. They stay waiting, since
+            # all except one may still get a response or time out.
+            return [d for d, _oids in self.defers.values()]
+        try:
+            return [self._signSafePop(self.defers, reqid)[0]]
+        except KeyError:
+            # callback() has already failed it, or snmp_send() has not
+            # returned it yet
+            return []
 
     def _getCmdLineArgs(self):
         if not self.cmdLineArgs:
@@ -371,6 +433,7 @@ class AgentProxy(object):
 
         self.session.callback = self.callback
         self.session.timeout = self.timeout_
+        self.session.sec_error = self.sec_error
         self.session.open()
         updateReactor()
 

@@ -8,13 +8,15 @@ import os
 import signal
 import socket
 import subprocess
+import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import which
 from typing import NoReturn
 
+import out_of_time_window
 import pytest
 from engine_ids import text_engine_id
 
@@ -31,6 +33,7 @@ V3_PRIV_PASSWORD = "privpass123"
 
 SNMPSIM_ENGINE_ID = text_engine_id(b"pynetsnmp")
 SNMPD_ENGINE_ID = text_engine_id(b"snmpd")
+OUT_OF_TIME_WINDOW_ENGINE_ID = text_engine_id(b"outoftimewindow")
 RECORDED_SYSNAME = "simagent.example.org"  # in snmp_fixtures/public.snmprec
 SNMPD_SYSNAME = "testagent"
 # snmpsim runs in its own Python 3.11 environment, since it is very slow on
@@ -142,6 +145,47 @@ def fresh_snmpd(tmp_path_factory):
 
 
 _fresh_engine_numbers = itertools.count()
+
+
+@pytest.fixture
+def out_of_time_window_agent():
+    """Returns a function that starts a fake agent, which answers SNMPv3 requests
+    with notInTimeWindow reports, so that net-snmp gives up on them after its
+    retries. The agents stop after the test.
+
+    The function takes the numbers of the packets to answer, counting from 1,
+    or None to answer them all. The agent cannot answer engine ID discovery, so
+    requests must pass its engine ID with -e. See out_of_time_window for
+    details.
+    """
+    with ExitStack() as stack:
+
+        def _start(answered_packets=None):
+            agent = _running_out_of_time_window_agent(answered_packets)
+            return stack.enter_context(agent)
+
+        yield _start
+
+
+@contextmanager
+def _running_out_of_time_window_agent(answered_packets):
+    stop = threading.Event()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind((IPV4_LOOPBACK, 0))
+        thread = threading.Thread(
+            target=out_of_time_window.serve, args=(sock, stop, answered_packets)
+        )
+        thread.start()
+        try:
+            yield SnmpAgent(
+                port=sock.getsockname()[1],
+                engine_id=OUT_OF_TIME_WINDOW_ENGINE_ID,
+                ipv6=False,
+                sysname=b"",
+            )
+        finally:
+            stop.set()
+            thread.join()
 
 
 @contextmanager
