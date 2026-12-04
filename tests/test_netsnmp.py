@@ -1,5 +1,11 @@
 """Tests for the synchronous operations of pynetsnmp.netsnmp.Session"""
 
+import ctypes
+import errno
+import os
+import re
+import resource
+from contextlib import contextmanager
 from unittest.mock import Mock
 
 import pytest
@@ -14,6 +20,11 @@ MISSING = (1, 3, 6, 1, 2, 1, 1, 5, 1)
 SNMPENGINEID = (1, 3, 6, 1, 6, 3, 10, 2, 1, 1, 0)
 AUTH_PASSWORD = "authsecret"
 PRIV_PASSWORD = "privsecret"
+V2C_ARGS = ("-v2c", "-c", "public", "127.0.0.1:161")
+# Not an IPv4 address, nor a host name
+INVALID_PEER = "udp:300.1.1.1:161"
+INVALID_PEER_ARGS = ("-v2c", "-c", "public", INVALID_PEER)
+FILE_DESCRIPTOR_LIMIT = 256
 
 
 class TestSessionOpen:
@@ -48,6 +59,47 @@ class TestSessionOpen:
             session.open()
         assert AUTH_PASSWORD not in str(error.value)
         assert PRIV_PASSWORD not in str(error.value)
+
+    def test_when_arguments_are_invalid_then_its_error_should_have_no_errno(self):
+        session = netsnmp.Session(cmdLineArgs=_v3_args_with_engine_id("zz"))
+        with pytest.raises(netsnmp.ArgumentParseError) as error:
+            session.open()
+        assert error.value.errno is None
+
+    def test_when_no_file_descriptors_are_left_then_its_error_should_have_errno_emfile(
+        self,
+    ):
+        with pytest.raises(netsnmp.SnmpError) as error:
+            _open_with_no_free_file_descriptors(V2C_ARGS)
+        assert error.value.errno == errno.EMFILE
+
+    def test_when_no_file_descriptors_are_left_then_its_error_should_say_so(self):
+        too_many_open_files = re.escape(os.strerror(errno.EMFILE))
+        with pytest.raises(netsnmp.SnmpError, match=too_many_open_files):
+            _open_with_no_free_file_descriptors(V2C_ARGS)
+
+    def test_when_peer_is_invalid_then_its_error_should_have_snmp_errno_bad_address(
+        self,
+    ):
+        session = netsnmp.Session(cmdLineArgs=INVALID_PEER_ARGS)
+        with pytest.raises(netsnmp.SnmpError) as error:
+            session.open()
+        assert error.value.snmp_errno == netsnmp.SNMPERR_BAD_ADDRESS
+
+    def test_when_peer_is_invalid_then_its_error_should_name_it(self):
+        session = netsnmp.Session(cmdLineArgs=INVALID_PEER_ARGS)
+        with pytest.raises(netsnmp.SnmpError, match=re.escape(INVALID_PEER)):
+            session.open()
+
+    def test_when_a_caller_has_redeclared_snmp_api_errstring_then_its_error_should_still_name_the_peer(
+        self, monkeypatch
+    ):
+        # NAV declares that the shared function returns a char pointer
+        errstring = netsnmp.lib.snmp_api_errstring
+        monkeypatch.setattr(errstring, "restype", ctypes.POINTER(ctypes.c_char))
+        session = netsnmp.Session(cmdLineArgs=INVALID_PEER_ARGS)
+        with pytest.raises(netsnmp.SnmpError, match=re.escape(INVALID_PEER)):
+            session.open()
 
 
 class TestSessionSget:
@@ -174,6 +226,55 @@ def open_session():
     yield _open
     for session in sessions:
         session.close()
+
+
+def _open_with_no_free_file_descriptors(cmdline_args):
+    """Opens a session with no file descriptor left for it"""
+    # net-snmp initializes itself during the first open in a process. Let it
+    # do so with file descriptors to spare.
+    _open_and_close(cmdline_args)
+    session = netsnmp.Session(cmdLineArgs=cmdline_args)
+    try:
+        with _no_free_file_descriptors():
+            session.open()
+    finally:
+        session.close()
+
+
+def _open_and_close(cmdline_args):
+    """Opens a session and closes it again"""
+    session = netsnmp.Session(cmdLineArgs=cmdline_args)
+    session.open()
+    session.close()
+
+
+@contextmanager
+def _no_free_file_descriptors():
+    """Leaves no file descriptor free within the block"""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    fillers = []
+    try:
+        # A low limit is quick to fill
+        resource.setrlimit(
+            resource.RLIMIT_NOFILE, (min(soft, FILE_DESCRIPTOR_LIMIT), hard)
+        )
+        _fill_file_descriptors(fillers)
+        yield
+    finally:
+        for filler in fillers:
+            os.close(filler)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def _fill_file_descriptors(fillers):
+    """Opens file descriptors into fillers until none are left"""
+    while True:
+        try:
+            fillers.append(os.open(os.devnull, os.O_RDONLY))
+        except OSError as error:
+            if error.errno != errno.EMFILE:
+                raise
+            return
 
 
 def _v3_args_with_engine_id(engine_id):
