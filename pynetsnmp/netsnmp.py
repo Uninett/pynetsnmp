@@ -1,3 +1,4 @@
+import itertools
 import logging
 import os
 import sys
@@ -81,32 +82,45 @@ netsnmp_callback = CFUNCTYPE(c_int,
 # int (*proc)(int, char * const *, int)
 arg_parse_proc = CFUNCTYPE(c_int, POINTER(c_char_p), c_int)
 
+
+def _parse_version(version):
+    """Returns the numbers that a net-snmp version string starts with.
+
+    Unlike strings, the numbers order 5.10 after 5.9. A suffix such as the
+    "pre2" of "5.9.4.pre2" is left out.
+    """
+    parts = itertools.takewhile(str.isdigit, version.split('.'))
+    return tuple(int(part) for part in parts)
+
+
 version = lib.netsnmp_get_version().decode('utf-8')
+# Unused here, but kept for any callers. It misreads 5.10 as 5.1.
 float_version = float('.'.join(version.split('.')[:2]))
-_netsnmp_str_version = tuple(str(v) for v in version.split('.'))
+_netsnmp_version = _parse_version(version)
 localname = []
 paramName = []
 transportConfig = []
 trapStats = []
 msgMaxSize = []
-if float_version < 5.099:
+sessUser = []
+if _netsnmp_version < (5, 1):
     raise ImportError("netsnmp version 5.1 or greater is required")
-if float_version > 5.199:
+if _netsnmp_version >= (5, 2):
     localname = [('localname', c_char_p)]
-    if float_version > 5.299:
+    if _netsnmp_version >= (5, 3):
         paramName = [('paramName', c_char_p)]
-if _netsnmp_str_version >= ('5','6'):
+if _netsnmp_version >= (5, 6):
     # Versions >= 5.6 and < 5.6.1.1 broke binary compatibility and changed oid type from c_long
     # to c_uint32. This works
     # around the issue for these platforms to allow things to work properly.
-    if _netsnmp_str_version <= ('5', '6', '1', '1'):
+    if _netsnmp_version <= (5, 6, 1, 1):
         oid = c_uint32
 
     # Versions >= 5.6 broke binary compatibility by adding transport specific configuration
     class netsnmp_container_s(Structure):
         pass
     transportConfig = [('transport_configuration', POINTER(netsnmp_container_s))]
-if _netsnmp_str_version >= ('5','8'):
+if _netsnmp_version >= (5, 8):
     # Version >= 5.8 broke binary compatibility, adding the trap_stats member to the netsnmp_session struct
     trapStats = [('trap_stats', c_void_p)]
     # Version >= 5.8 broke binary compatibility, adding the msgMaxSize member to the snmp_pdu struct
@@ -114,6 +128,10 @@ if _netsnmp_str_version >= ('5','8'):
     # Version >= 5.8 broke binary compatibility, doubling the size of these constants used for struct sizes
     USM_AUTH_KU_LEN = 64
     USM_PRIV_KU_LEN = 64
+# net-snmp 5.9.5 calls itself 5.9.4, but it also added the usm_get_user2 function
+if _netsnmp_version >= (5, 9, 5) or hasattr(lib, 'usm_get_user2'):
+    # Version >= 5.9.5 broke binary compatibility, adding the sessUser member to the end of the netsnmp_session struct
+    sessUser = [('sessUser', c_void_p)]
 
 
 SNMP_VERSION_MAP = {
@@ -186,7 +204,7 @@ netsnmp_session._fields_ = [
         ] + transportConfig + [
 
         ('myvoid', c_void_p),
-        ]
+        ] + sessUser
 
 
 dataFreeHook = CFUNCTYPE(c_void_p)
@@ -575,7 +593,7 @@ class Session(object):
             raise SnmpError('snmp_open')
 
     def awaitTraps(self, peername, fileno=-1, pre_parse_callback=None, debug=False):
-        if float_version > 5.299:
+        if _netsnmp_version >= (5, 3):
             lib.netsnmp_ds_set_string(NETSNMP_DS_LIBRARY_ID, NETSNMP_DS_LIB_APPTYPE, "pynetsnmp")
         lib.init_usm()
         if debug:
