@@ -12,6 +12,7 @@ of pynetsnmp came under the care of Uninett, and later Sikt.
 ### Added
 
 - `Session.security_engine_id` and `AgentProxy.security_engine_id` return the SNMPv3 security engine ID a session uses, whether given with `-e` or discovered. Reading the `netsnmp_session` field directly cuts the ID off at its first NUL byte ([#15](https://github.com/Uninett/pynetsnmp/issues/15))
+- `netsnmp.SnmpError` has new `errno` and `snmp_errno` attributes. When `Session.open()` or `AgentProxy.open()` cannot open a session, they hold net-snmp's error code and the system error number it recorded. The message, which used to be just `snmp_open`, now gives both, e.g. `snmp_open: Unknown host (127.0.0.1:161) (Too many open files)` ([#32](https://github.com/Uninett/pynetsnmp/issues/32))
 
 ### Changed
 
