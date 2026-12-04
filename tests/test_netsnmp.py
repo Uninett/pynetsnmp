@@ -1,5 +1,7 @@
 """Tests for the synchronous operations of pynetsnmp.netsnmp.Session"""
 
+from unittest.mock import Mock
+
 import pytest
 from engine_ids import text_engine_id
 
@@ -22,6 +24,21 @@ class TestSessionOpen:
         session = netsnmp.Session(cmdLineArgs=_v3_args_with_engine_id(engine_id))
         with pytest.raises(netsnmp.ArgumentParseError):
             session.open()
+
+    def test_when_arguments_are_invalid_then_it_should_raise_an_snmp_error(self):
+        session = netsnmp.Session(cmdLineArgs=_v3_args_with_engine_id("zz"))
+        with pytest.raises(netsnmp.SnmpError):
+            session.open()
+
+    def test_when_arguments_are_invalid_then_it_should_not_call_snmp_perror(
+        self, monkeypatch
+    ):
+        snmp_perror = Mock()
+        monkeypatch.setattr(netsnmp.lib, "snmp_perror", snmp_perror)
+        session = netsnmp.Session(cmdLineArgs=_v3_args_with_engine_id("zz"))
+        with pytest.raises(netsnmp.ArgumentParseError):
+            session.open()
+        snmp_perror.assert_not_called()
 
     def test_when_arguments_are_invalid_then_its_error_should_not_reveal_passwords(
         self,

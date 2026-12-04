@@ -491,8 +491,12 @@ def _callback(operation, sp, reqid, pdu, magic):
 _callback = netsnmp_callback(_callback)
 
 
-class ArgumentParseError(Exception):
-    pass
+class ArgumentParseError(SnmpError):
+
+    def __init__(self, why):
+        # Unlike SnmpError, skip snmp_perror(). snmp_parse_args() reports the
+        # reason itself, and it does not set snmp_errno.
+        Exception.__init__(self, why)
 
 
 class TransportError(Exception):
