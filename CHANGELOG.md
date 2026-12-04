@@ -13,6 +13,10 @@ of pynetsnmp came under the care of Uninett, and later Sikt.
 
 - `Session.security_engine_id` and `AgentProxy.security_engine_id` return the SNMPv3 security engine ID a session uses, whether given with `-e` or discovered. Reading the `netsnmp_session` field directly cuts the ID off at its first NUL byte ([#15](https://github.com/Uninett/pynetsnmp/issues/15))
 
+### Changed
+
+- `ArgumentParseError` is now a subclass of `netsnmp.SnmpError`, so that callers who guard `open()` against `netsnmp.SnmpError` also handle invalid arguments ([#25](https://github.com/Uninett/pynetsnmp/issues/25))
+
 ### Fixed
 
 - `AgentProxy` now raises the new `UnknownEngineIDError`, a subclass of `Snmpv3Error`, when an SNMPv3 agent reports that it does not recognise the request's security engine ID. Previously, at the authNoPriv security level, such a report came back as a successful result, so that `getTable()` returned an empty table. This needs net-snmp 5.9.5 or newer. Older versions drop the report, so the request times out instead. They only pass the report on if the process already knows the agent's engine ID ([#16](https://github.com/Uninett/pynetsnmp/issues/16))
@@ -22,6 +26,7 @@ of pynetsnmp came under the care of Uninett, and later Sikt.
 - SNMPv3 reports, such as those about a wrong password or an unknown engine ID, no longer cause an `Unknown operation: 7` error in the log ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
 - With net-snmp 5.9.5 and newer, opening a session no longer writes past the end of the memory pynetsnmp allocated for it. The `netsnmp_session` struct lacked the field these versions added ([#26](https://github.com/Uninett/pynetsnmp/issues/26))
 - pynetsnmp no longer mistakes the coming net-snmp 5.10 for 5.1, which left several fields out of the `netsnmp_session` struct ([#26](https://github.com/Uninett/pynetsnmp/issues/26))
+- `Session.open()` and `AgentProxy.open()` now raise `ArgumentParseError` when net-snmp rejects the command line arguments, instead of a `TypeError`. Its message leaves out the arguments, since they may hold passwords ([#25](https://github.com/Uninett/pynetsnmp/issues/25))
 
 ## [0.2.0] - 2026-05-12
 
