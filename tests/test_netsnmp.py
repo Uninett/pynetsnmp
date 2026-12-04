@@ -10,6 +10,27 @@ SYSNAME = (1, 3, 6, 1, 2, 1, 1, 5, 0)
 SYSLOCATION = (1, 3, 6, 1, 2, 1, 1, 6, 0)
 MISSING = (1, 3, 6, 1, 2, 1, 1, 5, 1)
 SNMPENGINEID = (1, 3, 6, 1, 6, 3, 10, 2, 1, 1, 0)
+AUTH_PASSWORD = "authsecret"
+PRIV_PASSWORD = "privsecret"
+
+
+class TestSessionOpen:
+    @pytest.mark.parametrize("engine_id", ["zz", "8000"])
+    def test_when_engine_id_is_invalid_then_it_should_raise_argument_parse_error(
+        self, engine_id
+    ):
+        session = netsnmp.Session(cmdLineArgs=_v3_args_with_engine_id(engine_id))
+        with pytest.raises(netsnmp.ArgumentParseError):
+            session.open()
+
+    def test_when_arguments_are_invalid_then_its_error_should_not_reveal_passwords(
+        self,
+    ):
+        session = netsnmp.Session(cmdLineArgs=_v3_args_with_engine_id("zz"))
+        with pytest.raises(netsnmp.ArgumentParseError) as error:
+            session.open()
+        assert AUTH_PASSWORD not in str(error.value)
+        assert PRIV_PASSWORD not in str(error.value)
 
 
 class TestSessionSget:
@@ -136,3 +157,14 @@ def open_session():
     yield _open
     for session in sessions:
         session.close()
+
+
+def _v3_args_with_engine_id(engine_id):
+    """Returns authPriv command line arguments with the given engine ID"""
+    # net-snmp blanks out the passwords as it parses them. The engine ID comes
+    # first, so that an invalid one stops the parsing while they are still set.
+    return (
+        *("-e", engine_id, "-v3", "-l", "authPriv", "-u", "testuser"),
+        *("-a", "SHA", "-A", AUTH_PASSWORD, "-x", "AES", "-X", PRIV_PASSWORD),
+        "127.0.0.1:161",
+    )
