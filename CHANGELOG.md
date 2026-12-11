@@ -17,6 +17,9 @@ of pynetsnmp came under the care of Uninett, and later Sikt.
 
 - `AgentProxy` now raises the new `UnknownEngineIDError`, a subclass of `Snmpv3Error`, when an SNMPv3 agent reports that it does not recognise the request's security engine ID. Previously, at the authNoPriv security level, such a report came back as a successful result, so that `getTable()` returned an empty table. This needs net-snmp 5.9.5 or newer. Older versions drop the report, so the request times out instead. They only pass the report on if the process already knows the agent's engine ID ([#16](https://github.com/Uninett/pynetsnmp/issues/16))
 - `AgentProxy` no longer mistakes an ordinary response for an SNMPv3 error report when a walk lands on one of the `usmStats` counters ([#16](https://github.com/Uninett/pynetsnmp/issues/16))
+- `AgentProxy` requests now fail with `Snmpv3Error` when net-snmp gives up retrying after an agent's notInTimeWindow reports. Previously, such a request never completed ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
+- `AgentProxy` no longer logs an `AlreadyCalledError` when a request it has failed because of an SNMPv3 report later gets a response or times out ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
+- SNMPv3 reports, such as those about a wrong password or an unknown engine ID, no longer cause an `Unknown operation: 7` error in the log ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
 
 ## [0.2.0] - 2026-05-12
 

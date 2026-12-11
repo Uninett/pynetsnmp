@@ -1,12 +1,16 @@
 """Tests for the asynchronous operations of pynetsnmp.twistedsnmp.AgentProxy"""
 
+import logging
+from contextlib import suppress
+
 import pytest
 import pytest_twisted
 from engine_ids import text_engine_id
-from twisted.internet import error
+from twisted.internet import defer, error, reactor, task
+from twisted.logger import globalLogPublisher
 
 from pynetsnmp import netsnmp
-from pynetsnmp.twistedsnmp import AgentProxy, UnknownEngineIDError
+from pynetsnmp.twistedsnmp import AgentProxy, Snmpv3Error, UnknownEngineIDError
 
 SYSOBJECTID = ".1.3.6.1.2.1.1.2.0"
 SYSNAME = ".1.3.6.1.2.1.1.5.0"
@@ -170,6 +174,64 @@ class TestAgentProxyWithGivenEngineId:
         with pytest.raises(error.TimeoutError):
             await proxy.get([SYSNAME])
 
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_is_stale_then_it_should_log_no_errors(
+        self, fresh_snmpd, open_proxy, security_level, logged_errors
+    ):
+        # Known, so that net-snmp passes the report on whatever its version
+        await _discover_engine_id(fresh_snmpd, open_proxy, security_level)
+        args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
+        proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args)
+        with suppress(UnknownEngineIDError):
+            await proxy.get([SYSNAME])
+        # Let the reactor run what else the report has scheduled
+        await task.deferLater(reactor, 0.1, lambda: None)
+        assert logged_errors() == []
+
+
+class TestAgentProxyOutsideTheTimeWindow:
+    @pytest.mark.parametrize("operation", OPERATIONS)
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_retries_run_out_then_it_should_raise_snmpv3_error(
+        self, out_of_time_window_agent, open_proxy, security_level, operation
+    ):
+        agent = out_of_time_window_agent()
+        args = agent.v3_args(security_level) + ("-e", agent.engine_id)
+        proxy = open_proxy(agent, "v3", cmdLineArgs=args, timeout=1, tries=1)
+        result = OPERATIONS[operation](proxy)
+        # A result that never comes then fails the test instead of hanging it
+        result.addTimeout(5, reactor)
+        with pytest.raises(Snmpv3Error, match="time window"):
+            await result
+
+    @pytest_twisted.ensureDeferred
+    async def test_when_a_request_failed_by_another_ones_report_times_out_then_it_should_log_no_errors(
+        self, out_of_time_window_agent, open_proxy, logged_errors
+    ):
+        # Packets 1, 3 and 4 are the first request and its two retries. The
+        # second request gets no answers, and times out after a retry.
+        agent = out_of_time_window_agent(answered_packets={1, 3, 4})
+        # At authPriv, the agent cannot tell which request it reports about, so
+        # giving up on the first request fails the second one too
+        args = agent.v3_args("authPriv") + ("-e", agent.engine_id)
+        proxy = open_proxy(agent, "v3", cmdLineArgs=args, timeout=1, tries=1)
+        first = proxy.get([SYSNAME])
+        second = proxy.get([SYSLOCATION])
+        # Results that never come then fail the test instead of hanging it
+        for result in (first, second):
+            result.addTimeout(5, reactor)
+        results = await defer.DeferredList([first, second], consumeErrors=True)
+        second_succeeded, second_result = results[1]
+        assert not second_succeeded
+        assert second_result.check(Snmpv3Error)
+        assert "time window" in second_result.getErrorMessage()
+        await _wait_until(lambda: not _is_waiting(proxy, second))
+        # Let the reactor run what the timeout has scheduled
+        await task.deferLater(reactor, 0.1, lambda: None)
+        assert logged_errors() == []
+
 
 class TestAgentProxySecurityEngineId:
     @pytest_twisted.ensureDeferred
@@ -205,6 +267,42 @@ def open_proxy():
     yield _open
     for proxy in proxies:
         proxy.close()
+
+
+@pytest.fixture
+def logged_errors(caplog):
+    """Returns a function that returns the errors logged so far in the test.
+
+    These include errors logged through Twisted's logger, such as errors raised
+    by calls the reactor runs. Those do not reach Python's logging. An error
+    the reactor logs after an earlier test has ended counts against this one.
+    """
+    failures = []
+
+    def _observe(event):
+        if "log_failure" in event:
+            failures.append(event["log_failure"])
+
+    globalLogPublisher.addObserver(_observe)
+
+    def _errors():
+        records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        return [r.getMessage() for r in records] + [repr(f.value) for f in failures]
+
+    yield _errors
+    globalLogPublisher.removeObserver(_observe)
+
+
+async def _wait_until(condition, timeout=10):
+    """Waits for the reactor to make condition() true"""
+    deadline = reactor.seconds() + timeout
+    while not condition():
+        assert reactor.seconds() < deadline, "timed out waiting"
+        await task.deferLater(reactor, 0.1, lambda: None)
+
+
+def _is_waiting(proxy, deferred):
+    return any(d is deferred for d, _oids in proxy.defers.values())
 
 
 async def _read_usm_stats(agent, open_proxy):
