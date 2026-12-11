@@ -491,8 +491,12 @@ def _callback(operation, sp, reqid, pdu, magic):
 _callback = netsnmp_callback(_callback)
 
 
-class ArgumentParseError(Exception):
-    pass
+class ArgumentParseError(SnmpError):
+
+    def __init__(self, why):
+        # Unlike SnmpError, skip snmp_perror(). snmp_parse_args() reports the
+        # reason itself, and it does not set snmp_errno.
+        Exception.__init__(self, why)
 
 
 class TransportError(Exception):
@@ -516,7 +520,9 @@ def parse_args(args, session):
         argv[i] = create_string_buffer(arg).raw
     # WARNING: Usage of snmp_parse_args call causes memory leak.
     if lib.snmp_parse_args(argc, argv, session, '', _doNothingProc) < 0:
-        raise ArgumentParseError("Unable to parse arguments", ' '.join(argv))
+        # Leave out the arguments: they may hold passwords. net-snmp reports
+        # the reason itself.
+        raise ArgumentParseError("Unable to parse arguments")
     # keep a reference to the args for as long as sess is alive
     return argv
 
