@@ -4,18 +4,34 @@ import pytest
 import pytest_twisted
 from twisted.internet import error
 
-from pynetsnmp.twistedsnmp import AgentProxy
+from pynetsnmp import netsnmp
+from pynetsnmp.twistedsnmp import AgentProxy, UnknownEngineIDError
 
 SYSOBJECTID = ".1.3.6.1.2.1.1.2.0"
 SYSNAME = ".1.3.6.1.2.1.1.5.0"
 SYSLOCATION = ".1.3.6.1.2.1.1.6.0"
 IFDESCR = ".1.3.6.1.2.1.2.2.1.2"
+USM_STATS_NOT_IN_TIME_WINDOWS = ".1.3.6.1.6.3.15.1.1.2.0"
+USM_STATS_UNKNOWN_USER_NAMES = ".1.3.6.1.6.3.15.1.1.3.0"
+USM_STATS_UNKNOWN_ENGINE_IDS = ".1.3.6.1.6.3.15.1.1.4.0"
 IFDESCR_TABLE = {
     IFDESCR: {
         f"{IFDESCR}.1": b"lo",
         f"{IFDESCR}.2": b"eth0",
         f"{IFDESCR}.3": b"eth1",
     }
+}
+STALE_ENGINE_ID = "8000000004" + b"stale".hex()
+# Before 5.9.5, net-snmp looks up the user of an incoming report by the agent's
+# real engine ID. So it drops a report about a stale one, unless the process
+# knows the real ID from discovery or from a session that was given it. 5.9.5
+# uses the session's own user instead. It reports its version as 5.9.4, though.
+# Its new usm_get_user2() is a better sign of it.
+HAS_SESSION_USERS = hasattr(netsnmp.lib, "usm_get_user2")
+OPERATIONS = {
+    "get": lambda proxy: proxy.get([SYSNAME]),
+    "walk": lambda proxy: proxy.walk(SYSNAME),
+    "getTable": lambda proxy: proxy.getTable([IFDESCR]),
 }
 
 
@@ -62,6 +78,29 @@ class TestAgentProxyWalk:
         proxy = open_proxy(snmpsim)
         assert await proxy.walk(SYSNAME) == {SYSLOCATION: b"Somewhere in /dev/null"}
 
+    @pytest.mark.parametrize(
+        "start, counter",
+        [
+            pytest.param(
+                USM_STATS_NOT_IN_TIME_WINDOWS,
+                USM_STATS_UNKNOWN_USER_NAMES,
+                id="unknownUserNames",
+            ),
+            pytest.param(
+                USM_STATS_UNKNOWN_USER_NAMES,
+                USM_STATS_UNKNOWN_ENGINE_IDS,
+                id="unknownEngineIDs",
+            ),
+        ],
+    )
+    @pytest_twisted.ensureDeferred
+    async def test_when_next_oid_is_a_usm_stats_counter_then_it_should_return_it(
+        self, snmpd, open_proxy, start, counter
+    ):
+        proxy = open_proxy(snmpd)
+        result = await proxy.walk(start)
+        assert list(result) == [counter]
+
 
 class TestAgentProxyGetTable:
     @pytest.mark.parametrize("version", ["v1", "v2c", "v3"])
@@ -71,6 +110,64 @@ class TestAgentProxyGetTable:
     ):
         proxy = open_proxy(snmpsim, version)
         assert await proxy.getTable([IFDESCR]) == IFDESCR_TABLE
+
+
+class TestAgentProxyWithGivenEngineId:
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_is_right_then_get_should_succeed_without_discovery(
+        self, fresh_snmpd, open_proxy, security_level
+    ):
+        before = await _read_usm_stats(fresh_snmpd, open_proxy)
+        args = fresh_snmpd.v3_args(security_level) + ("-e", fresh_snmpd.engine_id)
+        proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args)
+        assert await proxy.get([SYSNAME]) == {SYSNAME: fresh_snmpd.sysname}
+        after = await _read_usm_stats(fresh_snmpd, open_proxy)
+        # One round trip to learn the agent's boots and time, none to discover its
+        # engine ID
+        assert {oid: after[oid] - before[oid] for oid in after} == {
+            USM_STATS_NOT_IN_TIME_WINDOWS: 1,
+            USM_STATS_UNKNOWN_ENGINE_IDS: 0,
+        }
+
+    @pytest.mark.parametrize("operation", OPERATIONS)
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_is_stale_and_the_real_one_is_known_then_it_should_raise_unknown_engine_id_error(
+        self, fresh_snmpd, open_proxy, security_level, operation
+    ):
+        await _discover_engine_id(fresh_snmpd, open_proxy, security_level)
+        args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
+        proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args)
+        with pytest.raises(UnknownEngineIDError):
+            await OPERATIONS[operation](proxy)
+
+    @pytest.mark.skipif(
+        not HAS_SESSION_USERS, reason="net-snmp before 5.9.5 drops the report"
+    )
+    @pytest.mark.parametrize("operation", OPERATIONS)
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_is_stale_and_the_real_one_is_unknown_then_it_should_raise_unknown_engine_id_error(
+        self, fresh_snmpd, open_proxy, security_level, operation
+    ):
+        args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
+        proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args)
+        with pytest.raises(UnknownEngineIDError):
+            await OPERATIONS[operation](proxy)
+
+    @pytest.mark.skipif(
+        HAS_SESSION_USERS, reason="net-snmp 5.9.5 and newer pass the report on"
+    )
+    @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_is_stale_and_the_real_one_is_unknown_to_old_net_snmp_then_it_should_time_out(
+        self, fresh_snmpd, open_proxy, security_level
+    ):
+        args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
+        proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args, timeout=1, tries=0)
+        with pytest.raises(error.TimeoutError):
+            await proxy.get([SYSNAME])
 
 
 @pytest.fixture
@@ -94,3 +191,19 @@ def open_proxy():
     yield _open
     for proxy in proxies:
         proxy.close()
+
+
+async def _read_usm_stats(agent, open_proxy):
+    """Reads an agent's usmStats counters over SNMPv2c, which leaves them alone"""
+    proxy = open_proxy(agent)
+    return await proxy.get(
+        [USM_STATS_NOT_IN_TIME_WINDOWS, USM_STATS_UNKNOWN_ENGINE_IDS]
+    )
+
+
+async def _discover_engine_id(agent, open_proxy, security_level):
+    """Lets net-snmp discover the agent's real engine ID, through a request
+    without -e
+    """
+    proxy = open_proxy(agent, "v3", cmdLineArgs=agent.v3_args(security_level))
+    await proxy.get([SYSNAME])

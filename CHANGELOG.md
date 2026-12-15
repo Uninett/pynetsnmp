@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 This changelog only lists changes that have been made since this forked version
 of pynetsnmp came under the care of Uninett, and later Sikt.
 
+## [Unreleased]
+
+### Fixed
+
+- `AgentProxy` now raises the new `UnknownEngineIDError`, a subclass of `Snmpv3Error`, when an SNMPv3 agent reports that it does not recognise the request's security engine ID. Previously, at the authNoPriv security level, such a report came back as a successful result, so that `getTable()` returned an empty table. This needs net-snmp 5.9.5 or newer. Older versions drop the report, so the request times out instead. They only pass the report on if the process already knows the agent's engine ID ([#16](https://github.com/Uninett/pynetsnmp/issues/16))
+- `AgentProxy` no longer mistakes an ordinary response for an SNMPv3 error report when a walk lands on one of the `usmStats` counters ([#16](https://github.com/Uninett/pynetsnmp/issues/16))
+
 ## [0.2.0] - 2026-05-12
 
 ### Changed

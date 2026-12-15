@@ -143,6 +143,17 @@ class SnmpError(Exception):
 class Snmpv3Error(SnmpError):
     pass
 
+
+class UnknownEngineIDError(Snmpv3Error):
+    """The agent did not recognise the security engine ID of a request.
+
+    This typically means that a known engine ID, passed with -e, is stale,
+    e.g. because the device was replaced or its engine ID was reconfigured.
+    """
+
+
+USM_STATS_UNKNOWN_ENGINE_IDS = ".1.3.6.1.6.3.15.1.1.4.0"
+
 USM_STATS_OIDS = {
 
     # usmStatsWrongDigests
@@ -159,9 +170,30 @@ USM_STATS_OIDS = {
 
     # usmStatsDecryptionErrors
     ".1.3.6.1.6.3.15.1.1.6.0":
-    "check zSnmpPrivType, packet could not be decrypted"
+    "check zSnmpPrivType, packet could not be decrypted",
+
+    USM_STATS_UNKNOWN_ENGINE_IDS:
+    "packet referenced an unknown security engine ID",
 
 }
+
+# Reports that deserve a more specific error than Snmpv3Error
+USM_STATS_ERRORS = {
+    USM_STATS_UNKNOWN_ENGINE_IDS: UnknownEngineIDError,
+}
+
+
+def _usm_stats_error(usm_stats_oid):
+    """Returns the error a REPORT PDU indicates with a usmStats counter.
+
+    usm_stats_oid is the OID string of the report's first varbind, usually a
+    usmStats counter, or None for a report without varbinds.
+    """
+    if usm_stats_oid is None:
+        return Snmpv3Error("packet dropped")
+    default_message = "packet dropped (OID: {0})".format(usm_stats_oid)
+    message = USM_STATS_OIDS.get(usm_stats_oid, default_message)
+    return USM_STATS_ERRORS.get(usm_stats_oid, Snmpv3Error)(message)
 
 
 class AgentProxy(object):
@@ -247,14 +279,13 @@ class AgentProxy(object):
                     self._log.debug("Received sysDescr during handshake. Some devices use sysDescr as a normal part of the SNMPv3 handshake.")
                     return
 
-                default_msg = "packet dropped (OID: {0})".format(usmStatsOidStr)
-                message = USM_STATS_OIDS.get(usmStatsOidStr, default_msg)
                 break
             else:
-                message = "packet dropped"
+                usmStatsOidStr = None
 
             for d in (d for d, rOids in self.defers.values() if not d.called):
-                reactor.callLater(0, d.errback, failure.Failure(Snmpv3Error(message)))
+                error = _usm_stats_error(usmStatsOidStr)
+                reactor.callLater(0, d.errback, failure.Failure(error))
 
             return
 
@@ -262,11 +293,14 @@ class AgentProxy(object):
             if isinstance(value, tuple):
                 value = asOidStr(value)
             result.append((oid, value))
-        if len(result)==1 and result[0][0] not in oids_requested:
+        # An agent sends usmStats counters as error indications only in REPORT
+        # PDUs. A walk may also land on one, in an ordinary RESPONSE.
+        if (pdu.command == SNMP_MSG_REPORT and len(result) == 1
+                and result[0][0] not in oids_requested):
             usmStatsOidStr = asOidStr(result[0][0])
             if usmStatsOidStr in USM_STATS_OIDS:
-                msg = USM_STATS_OIDS.get(usmStatsOidStr)
-                reactor.callLater(0, d.errback, failure.Failure(Snmpv3Error(msg)))
+                error = _usm_stats_error(usmStatsOidStr)
+                reactor.callLater(0, d.errback, failure.Failure(error))
                 return
             elif usmStatsOidStr == ".1.3.6.1.6.3.15.1.1.2.0":
                 # we may get a subsequent snmp result with the correct value
