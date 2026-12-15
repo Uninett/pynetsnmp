@@ -2,6 +2,7 @@
 
 import pytest
 import pytest_twisted
+from engine_ids import text_engine_id
 from twisted.internet import error
 
 from pynetsnmp import netsnmp
@@ -21,7 +22,7 @@ IFDESCR_TABLE = {
         f"{IFDESCR}.3": b"eth1",
     }
 }
-STALE_ENGINE_ID = "8000000004" + b"stale".hex()
+STALE_ENGINE_ID = text_engine_id(b"stale")
 # Before 5.9.5, net-snmp looks up the user of an incoming report by the agent's
 # real engine ID. So it drops a report about a stale one, unless the process
 # knows the real ID from discovery or from a session that was given it. 5.9.5
@@ -168,6 +169,19 @@ class TestAgentProxyWithGivenEngineId:
         proxy = open_proxy(fresh_snmpd, "v3", cmdLineArgs=args, timeout=1, tries=0)
         with pytest.raises(error.TimeoutError):
             await proxy.get([SYSNAME])
+
+
+class TestAgentProxySecurityEngineId:
+    @pytest_twisted.ensureDeferred
+    async def test_when_engine_id_was_discovered_then_it_should_return_all_of_it(
+        self, snmpd, open_proxy
+    ):
+        proxy = open_proxy(snmpd, "v3")
+        await proxy.get([SYSNAME])
+        assert proxy.security_engine_id == bytes.fromhex(snmpd.engine_id)
+
+    def test_when_proxy_is_not_open_then_it_should_return_none(self):
+        assert AgentProxy("127.0.0.1").security_engine_id is None
 
 
 @pytest.fixture

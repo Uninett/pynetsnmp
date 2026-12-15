@@ -1,6 +1,7 @@
 """Tests for the synchronous operations of pynetsnmp.netsnmp.Session"""
 
 import pytest
+from engine_ids import text_engine_id
 
 from pynetsnmp import netsnmp
 
@@ -81,6 +82,44 @@ class TestSessionSgetFromNetSnmpAgent:
         assert session.sget([SNMPENGINEID]) == {
             SNMPENGINEID: bytes.fromhex(snmpd.engine_id)
         }
+
+
+class TestSessionSecurityEngineId:
+    def test_when_no_request_has_been_made_then_it_should_return_none(
+        self, snmpd, open_session
+    ):
+        session = open_session(*snmpd.v3_args(), snmpd.ipv4_peer)
+        assert session.security_engine_id is None
+
+    def test_when_engine_id_was_discovered_then_it_should_return_all_of_it(
+        self, snmpd, open_session
+    ):
+        session = open_session(*snmpd.v3_args(), snmpd.ipv4_peer)
+        session.sget([SYSNAME])
+        assert session.security_engine_id == bytes.fromhex(snmpd.engine_id)
+
+    def test_when_engine_id_was_given_then_it_should_return_it_before_any_request(
+        self, snmpd, open_session
+    ):
+        given = text_engine_id(b"given")
+        session = open_session(*snmpd.v3_args(), "-e", given, snmpd.ipv4_peer)
+        assert session.security_engine_id == bytes.fromhex(given)
+
+    def test_when_session_was_never_opened_then_it_should_return_none(self):
+        assert netsnmp.Session().security_engine_id is None
+
+    def test_when_session_was_closed_then_it_should_return_none(self, snmpd):
+        # Not via open_session, which would close the session a second time
+        session = netsnmp.Session(cmdLineArgs=(*snmpd.v3_args(), snmpd.ipv4_peer))
+        session.open()
+        session.sget([SYSNAME])
+        session.close()
+        assert session.security_engine_id is None
+
+    def test_when_using_snmpv2c_then_it_should_return_none(self, snmpsim, open_session):
+        session = open_session(*snmpsim.community_args(), snmpsim.ipv4_peer)
+        session.sget([SYSNAME])
+        assert session.security_engine_id is None
 
 
 @pytest.fixture
