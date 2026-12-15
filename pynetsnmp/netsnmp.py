@@ -128,7 +128,8 @@ if _netsnmp_version >= (5, 8):
     # Version >= 5.8 broke binary compatibility, doubling the size of these constants used for struct sizes
     USM_AUTH_KU_LEN = 64
     USM_PRIV_KU_LEN = 64
-# net-snmp 5.9.5 calls itself 5.9.4, but it also added the usm_get_user2 function
+# net-snmp 5.9.5 reports its version as 5.9.4, and 5.9.5.1 fixed only that.
+# usm_get_user2() came with the sessUser member, so probe for it too.
 if _netsnmp_version >= (5, 9, 5) or hasattr(lib, 'usm_get_user2'):
     # Version >= 5.9.5 broke binary compatibility, adding the sessUser member to the end of the netsnmp_session struct
     sessUser = [('sessUser', c_void_p)]
