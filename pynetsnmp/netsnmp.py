@@ -113,7 +113,7 @@ if _netsnmp_version >= (5, 6):
     # Versions >= 5.6 and < 5.6.1.1 broke binary compatibility and changed oid type from c_long
     # to c_uint32. This works
     # around the issue for these platforms to allow things to work properly.
-    if _netsnmp_version <= (5, 6, 1, 1):
+    if _netsnmp_version < (5, 6, 1, 1):
         oid = c_uint32
 
     # Versions >= 5.6 broke binary compatibility by adding transport specific configuration
