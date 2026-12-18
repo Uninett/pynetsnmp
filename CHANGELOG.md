@@ -20,6 +20,8 @@ of pynetsnmp came under the care of Uninett, and later Sikt.
 - `AgentProxy` requests now fail with `Snmpv3Error` when net-snmp gives up retrying after an agent's notInTimeWindow reports. Previously, such a request never completed ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
 - `AgentProxy` no longer logs an `AlreadyCalledError` when a request it has failed because of an SNMPv3 report later gets a response or times out ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
 - SNMPv3 reports, such as those about a wrong password or an unknown engine ID, no longer cause an `Unknown operation: 7` error in the log ([#17](https://github.com/Uninett/pynetsnmp/issues/17))
+- With net-snmp 5.9.5 and newer, opening a session no longer writes past the end of the memory pynetsnmp allocated for it. The `netsnmp_session` struct lacked the field these versions added ([#26](https://github.com/Uninett/pynetsnmp/issues/26))
+- pynetsnmp no longer mistakes the coming net-snmp 5.10 for 5.1, which left several fields out of the `netsnmp_session` struct ([#26](https://github.com/Uninett/pynetsnmp/issues/26))
 
 ## [0.2.0] - 2026-05-12
 
