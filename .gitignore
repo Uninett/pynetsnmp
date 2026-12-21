@@ -4,3 +4,4 @@ build
 dist
 pynetsnmp.egg-info
 pynetsnmp_2.egg-info
+uv.lock
