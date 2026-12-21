@@ -2,7 +2,6 @@ import itertools
 import logging
 import os
 import sys
-import logging
 from ctypes import *
 from ctypes.util import find_library
 from . import CONSTANTS
