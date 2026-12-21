@@ -9,7 +9,6 @@ from twisted.internet import reactor, defer
 
 
 class Walker(netsnmp.Session):
-
     lastOid = None
 
     def stop(self, why=None):

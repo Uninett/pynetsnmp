@@ -5,7 +5,6 @@ __doc__ = "Backwards compatible API for SnmpSession"
 
 
 class SnmpSession(object):
-    
     def __init__(self, ip, port=161, timeout=2, retries=2, cmdLineArgs=()):
         self.ip = ip
         self.port = port
@@ -27,18 +26,19 @@ class SnmpSession(object):
         self.session = netsnmp.Session(
             version=self._version,
             timeout=self.timeout,
-            retries=int(self.retries-1),
+            retries=int(self.retries - 1),
             peername='%s:%d' % (self.ip, self.port),
             community=self.community,
             community_len=len(self.community),
-            cmdLineArgs=self.cmdLineArgs
-            )
+            cmdLineArgs=self.cmdLineArgs,
+        )
         oid = tuple(map(int, oid.strip('.').split('.')))
         self.session.open()
         try:
             return self.session.sget([oid])
         finally:
             self.session.close()
+
 
 if __name__ == '__main__':
     session = SnmpSession('127.0.0.1', timeout=1.5, port=161)

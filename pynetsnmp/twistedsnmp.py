@@ -14,6 +14,8 @@ from .CONSTANTS import *
 
 class Timer(object):
     callLater = None
+
+
 timer = Timer()
 fdMap = {}
 
@@ -31,13 +33,13 @@ PDU_ERRORS = {
     SNMP_ERR_WRONGVALUE: "Bad value",
     SNMP_ERR_NOCREATION: "No creation",
     SNMP_ERR_INCONSISTENTVALUE: "Inconsistent value",
-    SNMP_ERR_RESOURCEUNAVAILABLE:  "Resource unavailable",
+    SNMP_ERR_RESOURCEUNAVAILABLE: "Resource unavailable",
     SNMP_ERR_COMMITFAILED: "Commit failed",
     SNMP_ERR_UNDOFAILED: "Undo failed",
     SNMP_ERR_AUTHORIZATIONERROR: "Authorization error",
     SNMP_ERR_NOTWRITABLE: "Not writable",
     SNMP_ERR_INCONSISTENTNAME: "Inconsistent name",
-    }
+}
 
 
 def checkTimeouts():
@@ -99,7 +101,7 @@ class SnmpNameError(Exception):
 
 def asOidStr(oid):
     """converts an oid int sequence to an oid string"""
-    return '.'+'.'.join([str(x) for x in oid])
+    return '.' + '.'.join([str(x) for x in oid])
 
 
 def asOid(oidStr):
@@ -115,21 +117,23 @@ def _get_agent_spec(ipobj, interface, port):
     elif ipobj.version == 6:
         if ipobj.is_link_local:
             if interface is None:
-                raise RuntimeError("Cannot create agent specification "
-                                   "from link local IPv6 address without an interface")
+                raise RuntimeError(
+                    "Cannot create agent specification "
+                    "from link local IPv6 address without an interface"
+                )
             else:
                 agent = "udp6:[%s%%%s]:%s" % (ipobj.compressed, interface, port)
         else:
             agent = "udp6:[%s]:%s" % (ipobj.compressed, port)
     else:
         raise RuntimeError(
-            "Cannot create agent specification for IP address version: %s" % ipobj.version
+            "Cannot create agent specification for IP address version: %s"
+            % ipobj.version
         )
     return agent
 
 
 class SnmpError(Exception):
-
     def __init__(self, message, *args, **kwargs):
         self.message = message
 
@@ -156,29 +160,16 @@ USM_STATS_NOT_IN_TIME_WINDOWS = ".1.3.6.1.6.3.15.1.1.2.0"
 USM_STATS_UNKNOWN_ENGINE_IDS = ".1.3.6.1.6.3.15.1.1.4.0"
 
 USM_STATS_OIDS = {
-
     # usmStatsWrongDigests
-    ".1.3.6.1.6.3.15.1.1.5.0":
-    "check zSnmpAuthType and zSnmpAuthPassword, packet did not include the expected digest value",
-
+    ".1.3.6.1.6.3.15.1.1.5.0": "check zSnmpAuthType and zSnmpAuthPassword, packet did not include the expected digest value",
     # usmStatsUnknownUserNames
-    ".1.3.6.1.6.3.15.1.1.3.0":
-    "check zSnmpSecurityName, packet referenced an unknown user",
-
+    ".1.3.6.1.6.3.15.1.1.3.0": "check zSnmpSecurityName, packet referenced an unknown user",
     # usmStatsUnsupportedSecLevels
-    ".1.3.6.1.6.3.15.1.1.1.0":
-    "packet requested an unknown or unavailable security level",
-
+    ".1.3.6.1.6.3.15.1.1.1.0": "packet requested an unknown or unavailable security level",
     # usmStatsDecryptionErrors
-    ".1.3.6.1.6.3.15.1.1.6.0":
-    "check zSnmpPrivType, packet could not be decrypted",
-
-    USM_STATS_UNKNOWN_ENGINE_IDS:
-    "packet referenced an unknown security engine ID",
-
-    USM_STATS_NOT_IN_TIME_WINDOWS:
-    "packet was not in the agent's time window, check the agent's engine boots and time",
-
+    ".1.3.6.1.6.3.15.1.1.6.0": "check zSnmpPrivType, packet could not be decrypted",
+    USM_STATS_UNKNOWN_ENGINE_IDS: "packet referenced an unknown security engine ID",
+    USM_STATS_NOT_IN_TIME_WINDOWS: "packet was not in the agent's time window, check the agent's engine boots and time",
 }
 
 # Reports that deserve a more specific error than Snmpv3Error
@@ -218,26 +209,28 @@ def _fire_unless_called(deferred, result):
 
 class AgentProxy(object):
     """The public methods on AgentProxy (get, walk, getbulk) expect input OIDs
-    to be strings, and the result they produce is a dictionary.  The 
+    to be strings, and the result they produce is a dictionary.  The
     dictionary keys are OID strings and the values are the values returned by
     the SNMP requests.
-    
+
     The private methods (_get, _walk, _getbulk) expect input OIDs to be tuples
-    of integers.  These methods generate a result that is a list of pairs, 
+    of integers.  These methods generate a result that is a list of pairs,
     each pair consisting of the OID string and the value that is returned by
-    the SNMP query. The list is ordered correctly by the OID (i.e. it is not 
+    the SNMP query. The list is ordered correctly by the OID (i.e. it is not
     ordered by the OID string)."""
 
-    def __init__(self,
-                 ip,
-                 port=161, 
-                 community='public',
-                 snmpVersion='1',
-                 protocol=None,
-                 allowCache=False,
-                 timeout=1.5,
-                 tries=3,
-                 cmdLineArgs=()):
+    def __init__(
+        self,
+        ip,
+        port=161,
+        community='public',
+        snmpVersion='1',
+        protocol=None,
+        allowCache=False,
+        timeout=1.5,
+        tries=3,
+        cmdLineArgs=(),
+    ):
         self.ip = ip
         self.port = port
         self.community = community
@@ -263,7 +256,7 @@ class AgentProxy(object):
         except KeyError as ex:
             if intkey < 0:
                 self._log.debug("Negative ID for _signSafePop: %s", intkey)
-                #convert to unsigned, try that key
+                # convert to unsigned, try that key
                 uintkey = struct.unpack("I", struct.pack("i", intkey))[0]
                 try:
                     return d.pop(uintkey)
@@ -291,12 +284,16 @@ class AgentProxy(object):
                     # Some devices use usmStatsNotInTimeWindows as a normal part of the SNMPv3 handshake (JIRA-1565)
                     # net-snmp automatically retries the request with the previous request_id and the values for
                     # msgAuthoritativeEngineBoots and msgAuthoritativeEngineTime from this error packet
-                    self._log.debug("Received a usmStatsNotInTimeWindows error. Some devices use usmStatsNotInTimeWindows as a normal part of the SNMPv3 handshake.")
+                    self._log.debug(
+                        "Received a usmStatsNotInTimeWindows error. Some devices use usmStatsNotInTimeWindows as a normal part of the SNMPv3 handshake."
+                    )
                     return
-                    
+
                 if usmStatsOidStr == ".1.3.6.1.2.1.1.1.0":
                     # Some devices (Cisco Nexus/MDS) use sysDescr as a normal part of the SNMPv3 handshake (JIRA-7943)
-                    self._log.debug("Received sysDescr during handshake. Some devices use sysDescr as a normal part of the SNMPv3 handshake.")
+                    self._log.debug(
+                        "Received sysDescr during handshake. Some devices use sysDescr as a normal part of the SNMPv3 handshake."
+                    )
                     return
 
                 break
@@ -315,8 +312,11 @@ class AgentProxy(object):
             result.append((oid, value))
         # An agent sends usmStats counters as error indications only in REPORT
         # PDUs. A walk may also land on one, in an ordinary RESPONSE.
-        if (pdu.command == SNMP_MSG_REPORT and len(result) == 1
-                and result[0][0] not in oids_requested):
+        if (
+            pdu.command == SNMP_MSG_REPORT
+            and len(result) == 1
+            and result[0][0] not in oids_requested
+        ):
             usmStatsOidStr = asOidStr(result[0][0])
             if usmStatsOidStr == USM_STATS_NOT_IN_TIME_WINDOWS:
                 # net-snmp retries the request. When it runs out of retries, it
@@ -330,9 +330,11 @@ class AgentProxy(object):
         if pdu.errstat != netsnmp.SNMP_ERR_NOERROR:
             pduError = PDU_ERRORS.get(pdu.errstat, 'Unknown error (%d)' % pdu.errstat)
             message = "Packet for %s has error: %s" % (self.ip, pduError)
-            if pdu.errstat in (SNMP_ERR_NOACCESS, 
-                               SNMP_ERR_RESOURCEUNAVAILABLE, 
-                               SNMP_ERR_AUTHORIZATIONERROR,):
+            if pdu.errstat in (
+                SNMP_ERR_NOACCESS,
+                SNMP_ERR_RESOURCEUNAVAILABLE,
+                SNMP_ERR_AUTHORIZATIONERROR,
+            ):
                 error = failure.Failure(SnmpError(message))
                 reactor.callLater(0, _fire_unless_called, d, error)
                 return
@@ -406,12 +408,17 @@ class AgentProxy(object):
         ipobj = ip_address(address)
         agent = _get_agent_spec(ipobj, interface, self.port)
 
-        cmdLineArgs = list(self.cmdLineArgs) + ['-v', str(version),
-                                                '-c', self.community,
-                                                '-t', str(self.timeout),
-                                                '-r', str(self.tries),
-                                                agent,
-                                               ]
+        cmdLineArgs = list(self.cmdLineArgs) + [
+            '-v',
+            str(version),
+            '-c',
+            self.community,
+            '-t',
+            str(self.timeout),
+            '-r',
+            str(self.tries),
+            agent,
+        ]
         return cmdLineArgs
 
     def open(self):
@@ -422,14 +429,15 @@ class AgentProxy(object):
         peername = _get_agent_spec(ip_address(self.ip), None, self.port)
         self.session = netsnmp.Session(
             version=netsnmp.SNMP_VERSION_MAP.get(
-                self.snmpVersion, 
-                netsnmp.SNMP_VERSION_2c),
+                self.snmpVersion, netsnmp.SNMP_VERSION_2c
+            ),
             timeout=int(self.timeout),
             retries=int(self.tries),
             peername=peername,
             community=self.community,
             community_len=len(self.community),
-            cmdLineArgs=self._getCmdLineArgs())
+            cmdLineArgs=self._getCmdLineArgs(),
+        )
 
         self.session.callback = self.callback
         self.session.timeout = self.timeout_
@@ -485,9 +493,10 @@ class AgentProxy(object):
     def _getbulk(self, nonrepeaters, maxrepititions, oids):
         d = defer.Deferred()
         try:
-            self.defers[self.session.getbulk(nonrepeaters,
-                                             maxrepititions,
-                                             oids)] = (d, oids)
+            self.defers[self.session.getbulk(nonrepeaters, maxrepititions, oids)] = (
+                d,
+                oids,
+            )
         except Exception as ex:
             return defer.fail(ex)
         updateReactor()
@@ -495,13 +504,14 @@ class AgentProxy(object):
 
     def getTable(self, oids, **kw):
         from pynetsnmp.tableretriever import TableRetriever
+
         try:
             t = TableRetriever(self, oids, **kw)
         except Exception as ex:
             return defer.fail(ex)
         updateReactor()
         return t()
-        
+
     def get(self, oidStrs, timeout=None, retryCount=None):
         oids = [asOid(oidStr) for oidStr in oidStrs]
         deferred = self._get(oids, timeout, retryCount)
@@ -536,6 +546,9 @@ class AgentProxy(object):
 
 class _FakeProtocol:
     protocol = None
-    def port(self): return self
-snmpprotocol = _FakeProtocol()
 
+    def port(self):
+        return self
+
+
+snmpprotocol = _FakeProtocol()
