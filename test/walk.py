@@ -25,7 +25,7 @@ class Walker(netsnmp.Session):
     def callback(self, pdu):
         results = netsnmp.getResult(pdu, self._log)
         oid, value = results[0]
-        if self.lastOid != None and oid <= self.lastOid:
+        if self.lastOid is not None and oid <= self.lastOid:
             self.stop()
         else:
             self.results.append((oid, value))
