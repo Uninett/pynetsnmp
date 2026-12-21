@@ -113,29 +113,35 @@ if _netsnmp_version >= (5, 2):
     if _netsnmp_version >= (5, 3):
         paramName = [('paramName', c_char_p)]
 if _netsnmp_version >= (5, 6):
-    # Versions >= 5.6 and < 5.6.1.1 broke binary compatibility and changed oid type from c_long
+    # Versions >= 5.6 and < 5.6.1.1 broke binary compatibility and changed oid type from
+    # c_long
     # to c_uint32. This works
     # around the issue for these platforms to allow things to work properly.
     if _netsnmp_version < (5, 6, 1, 1):
         oid = c_uint32
 
-    # Versions >= 5.6 broke binary compatibility by adding transport specific configuration
+    # Versions >= 5.6 broke binary compatibility by adding transport specific
+    # configuration
     class netsnmp_container_s(Structure):
         pass
 
     transportConfig = [('transport_configuration', POINTER(netsnmp_container_s))]
 if _netsnmp_version >= (5, 8):
-    # Version >= 5.8 broke binary compatibility, adding the trap_stats member to the netsnmp_session struct
+    # Version >= 5.8 broke binary compatibility, adding the trap_stats member to the
+    # netsnmp_session struct
     trapStats = [('trap_stats', c_void_p)]
-    # Version >= 5.8 broke binary compatibility, adding the msgMaxSize member to the snmp_pdu struct
+    # Version >= 5.8 broke binary compatibility, adding the msgMaxSize member to the
+    # snmp_pdu struct
     msgMaxSize = [('msgMaxSize', c_long)]
-    # Version >= 5.8 broke binary compatibility, doubling the size of these constants used for struct sizes
+    # Version >= 5.8 broke binary compatibility, doubling the size of these constants
+    # used for struct sizes
     USM_AUTH_KU_LEN = 64
     USM_PRIV_KU_LEN = 64
 # net-snmp 5.9.5 reports its version as 5.9.4, and 5.9.5.1 fixed only that.
 # usm_get_user2() came with the sessUser member, so probe for it too.
 if _netsnmp_version >= (5, 9, 5) or hasattr(lib, 'usm_get_user2'):
-    # Version >= 5.9.5 broke binary compatibility, adding the sessUser member to the end of the netsnmp_session struct
+    # Version >= 5.9.5 broke binary compatibility, adding the sessUser member to the end
+    # of the netsnmp_session struct
     sessUser = [('sessUser', c_void_p)]
 
 
@@ -730,9 +736,12 @@ class Session(object):
         if '-v1' in self.cmdLineArgs:
             pdu = lib.snmp_pdu_create(SNMP_MSG_TRAP)
             if hasattr(self, 'agent_addr'):
-                # pdu.contents is a netsnmp_pdu, defined above, therefore its fields are c types
-                # self.agent_addr is an ipv4 address, and the v1 trap wants a c array of 4 unsigned bytes,
-                # so chop it up, make the octets ints, then a bytearray from that will cast.
+                # pdu.contents is a netsnmp_pdu, defined above, therefore its fields are
+                # c types
+                # self.agent_addr is an ipv4 address, and the v1 trap wants a c array of
+                # 4 unsigned bytes,
+                # so chop it up, make the octets ints, then a bytearray from that will
+                # cast.
                 pdu.contents.agent_addr = (c_ubyte * 4)(
                     *(bytearray([int(x) for x in self.agent_addr.split('.')]))
                 )
@@ -850,7 +859,8 @@ class Session(object):
 
     def set(self, oids):
         """
-        oids is a tuple that contains (oid as tuple, type of value as string, value as string)
+        oids is a tuple that contains (oid as tuple, type of value as string, value as
+        string)
 
             TYPE: one of i, u, t, a, o, s, x, d, b
 

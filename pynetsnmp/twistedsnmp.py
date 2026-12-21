@@ -161,15 +161,15 @@ USM_STATS_UNKNOWN_ENGINE_IDS = ".1.3.6.1.6.3.15.1.1.4.0"
 
 USM_STATS_OIDS = {
     # usmStatsWrongDigests
-    ".1.3.6.1.6.3.15.1.1.5.0": "check zSnmpAuthType and zSnmpAuthPassword, packet did not include the expected digest value",
+    ".1.3.6.1.6.3.15.1.1.5.0": "check zSnmpAuthType and zSnmpAuthPassword, packet did not include the expected digest value",  # noqa: E501
     # usmStatsUnknownUserNames
-    ".1.3.6.1.6.3.15.1.1.3.0": "check zSnmpSecurityName, packet referenced an unknown user",
+    ".1.3.6.1.6.3.15.1.1.3.0": "check zSnmpSecurityName, packet referenced an unknown user",  # noqa: E501
     # usmStatsUnsupportedSecLevels
-    ".1.3.6.1.6.3.15.1.1.1.0": "packet requested an unknown or unavailable security level",
+    ".1.3.6.1.6.3.15.1.1.1.0": "packet requested an unknown or unavailable security level",  # noqa: E501
     # usmStatsDecryptionErrors
     ".1.3.6.1.6.3.15.1.1.6.0": "check zSnmpPrivType, packet could not be decrypted",
     USM_STATS_UNKNOWN_ENGINE_IDS: "packet referenced an unknown security engine ID",
-    USM_STATS_NOT_IN_TIME_WINDOWS: "packet was not in the agent's time window, check the agent's engine boots and time",
+    USM_STATS_NOT_IN_TIME_WINDOWS: "packet was not in the agent's time window, check the agent's engine boots and time",  # noqa: E501
 }
 
 # Reports that deserve a more specific error than Snmpv3Error
@@ -244,11 +244,12 @@ class AgentProxy(object):
 
     def _signSafePop(self, d, intkey):
         """
-        Attempt to pop the item at intkey from dictionary d. Upon failure, try to convert intkey
-        from a signed to an unsigned integer and try to pop again.
+        Attempt to pop the item at intkey from dictionary d. Upon failure, try to
+        convert intkey from a signed to an unsigned integer and try to pop again.
 
-        This addresses potential integer rollover issues caused by the fact that netsnmp_pdu.reqid
-        is a c_long and the netsnmp_callback function pointer definition specifies it as a c_int.
+        This addresses potential integer rollover issues caused by the fact that
+        netsnmp_pdu.reqid is a c_long and the netsnmp_callback function pointer
+        definition specifies it as a c_int.
         See ZEN-4481.
         """
         try:
@@ -281,18 +282,25 @@ class AgentProxy(object):
                 usmStatsOidStr = asOidStr(usmStatsOid)
 
                 if usmStatsOidStr == USM_STATS_NOT_IN_TIME_WINDOWS:
-                    # Some devices use usmStatsNotInTimeWindows as a normal part of the SNMPv3 handshake (JIRA-1565)
-                    # net-snmp automatically retries the request with the previous request_id and the values for
-                    # msgAuthoritativeEngineBoots and msgAuthoritativeEngineTime from this error packet
+                    # Some devices use usmStatsNotInTimeWindows as a normal part of the
+                    # SNMPv3 handshake (JIRA-1565)
+                    # net-snmp automatically retries the request with the previous
+                    # request_id and the values for
+                    # msgAuthoritativeEngineBoots and msgAuthoritativeEngineTime from
+                    # this error packet
                     self._log.debug(
-                        "Received a usmStatsNotInTimeWindows error. Some devices use usmStatsNotInTimeWindows as a normal part of the SNMPv3 handshake."
+                        "Received a usmStatsNotInTimeWindows error. Some devices use "
+                        "usmStatsNotInTimeWindows as a normal part of the SNMPv3 "
+                        "handshake."
                     )
                     return
 
                 if usmStatsOidStr == ".1.3.6.1.2.1.1.1.0":
-                    # Some devices (Cisco Nexus/MDS) use sysDescr as a normal part of the SNMPv3 handshake (JIRA-7943)
+                    # Some devices (Cisco Nexus/MDS) use sysDescr as a normal part of
+                    # the SNMPv3 handshake (JIRA-7943)
                     self._log.debug(
-                        "Received sysDescr during handshake. Some devices use sysDescr as a normal part of the SNMPv3 handshake."
+                        "Received sysDescr during handshake. Some devices use sysDescr "
+                        "as a normal part of the SNMPv3 handshake."
                     )
                     return
 
