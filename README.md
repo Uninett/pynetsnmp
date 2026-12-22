@@ -17,8 +17,9 @@ The test suite needs:
   those tests are skipped, unless the `CI` environment variable is set. Then
   they fail, so that a CI run cannot pass without running them.
 
-Run the tests with:
+If you have installed `tox`, the following command will test pynetsnmp code
+against several Python versions and automatically compute code coverage.
 
-```sh
-uv run --group test pytest
+```console
+$ tox
 ```

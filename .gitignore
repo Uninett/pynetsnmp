@@ -4,3 +4,6 @@ build
 dist
 pynetsnmp.egg-info
 pynetsnmp_2.egg-info
+.tox/
+reports/
+.coverage
