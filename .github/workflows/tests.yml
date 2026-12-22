@@ -43,3 +43,19 @@ jobs:
 
       - name: Run tests
         run: tox
+
+      - name: Upload test reports (${{ matrix.python-version }})
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-${{ matrix.python-version }}
+          path: |
+            reports/**/*
+
+      - name: "Upload coverage to Codecov"
+        if: github.repository_owner == 'Uninett'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          fail_ci_if_error: true 
+          token: ${{ secrets.CODECOV_TOKEN }}
+          verbose: true
