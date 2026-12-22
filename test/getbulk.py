@@ -9,7 +9,6 @@ from pynetsnmp import twistedsnmp
 
 
 class Table(netsnmp.Session):
-
     root = None
     max = None
 

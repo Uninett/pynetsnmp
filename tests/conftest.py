@@ -270,7 +270,7 @@ createUser {V3_USER} {V3_AUTH_PROTOCOL} {V3_AUTH_PASSWORD} {V3_PRIV_PROTOCOL} {V
 rouser {V3_USER} auth
 exactEngineID 0x{engine_id}
 sysname {SNMPD_SYSNAME}
-"""
+"""  # noqa: E501
     )
     return config
 

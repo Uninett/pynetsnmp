@@ -22,3 +22,15 @@ Run the tests with:
 ```sh
 uv run --group test pytest
 ```
+
+## Development
+
+This repository uses [ruff](https://docs.astral.sh/ruff/) as a Python source code
+formatter and linter.
+
+A pre-commit hook will format new code automatically before committing.
+To enable this pre-commit hook, run
+
+```console
+$ pre-commit install
+```

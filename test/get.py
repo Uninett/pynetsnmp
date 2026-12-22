@@ -8,7 +8,6 @@ from pynetsnmp import netsnmp
 from pynetsnmp import twistedsnmp
 
 
-
 class Getter(netsnmp.Session):
     def callback(self, pdu):
         results = netsnmp.getResult(pdu, self._log)

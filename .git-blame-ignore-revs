@@ -1,0 +1,6 @@
+# Reformat codebase using ruff v0.17.7 @johannaengland 21/12/2026
+d777be3dba7565b9858eac09d3512837a84b8009
+# Fix line-too-long errors @johannaengland 21/12/2026
+a5c6e2b2a7aab2ac4a01c0e842f8cb995d8a3e75
+# Replace `!= None` with `is not None` @johannaengland 21/12/2026
+1562099b3eb0ce0248321dc044cbd013e3e48b05

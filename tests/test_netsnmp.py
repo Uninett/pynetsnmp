@@ -91,7 +91,7 @@ class TestSessionOpen:
         with pytest.raises(netsnmp.SnmpError, match=re.escape(INVALID_PEER)):
             session.open()
 
-    def test_when_a_caller_has_redeclared_snmp_api_errstring_then_its_error_should_still_name_the_peer(
+    def test_when_a_caller_has_redeclared_snmp_api_errstring_then_its_error_should_still_name_the_peer(  # noqa: E501
         self, monkeypatch
     ):
         # NAV declares that the shared function returns a char pointer

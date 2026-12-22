@@ -1,0 +1,17 @@
+repos:
+-   repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+    -   id: trailing-whitespace
+    -   id: mixed-line-ending
+    -   id: end-of-file-fixer
+-   repo: https://github.com/astral-sh/ruff-pre-commit
+    # keep in sync with pyproject.toml
+    rev: v0.17.7
+    hooks:
+        # Run the formatter
+    -   id: ruff-format
+        name: "Ruff formatting"
+      # Run the linter
+    -   id: ruff
+        name: "Ruff linting"

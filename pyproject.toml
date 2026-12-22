@@ -41,6 +41,33 @@ test = [
     "pytest",
     "pytest-twisted",
 ]
+dev = [
+    # ruff-action in CI reads this exact pin; keep in sync with .pre-commit-config.yaml
+    "ruff==0.17.7",
+    "pre-commit",
+    {include-group = "test"},
+]
+
+[tool.ruff]
+line-length = 88
+include = [
+    "pynetsnmp/**/*.py",
+    "test/**/*.py",
+    "tests/**/*.py"
+]
+exclude = [
+    "pynetsnmp/CONSTANTS.py"
+]
+
+[tool.ruff.lint]
+select = ["E4", "E501", "E7", "E9", "F"]
+ignore = ["E402", "E722", "E731", "F403", "F405"]
+
+[tool.ruff.lint.pycodestyle]
+ignore-overlong-task-comments = true
+
+[tool.ruff.format]
+quote-style = "preserve"
 
 [tool.setuptools.packages.find]
 include = ["pynetsnmp*"]

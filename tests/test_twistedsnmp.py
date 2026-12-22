@@ -138,7 +138,7 @@ class TestAgentProxyWithGivenEngineId:
     @pytest.mark.parametrize("operation", OPERATIONS)
     @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
     @pytest_twisted.ensureDeferred
-    async def test_when_engine_id_is_stale_and_the_real_one_is_known_then_it_should_raise_unknown_engine_id_error(
+    async def test_when_engine_id_is_stale_and_the_real_one_is_known_then_it_should_raise_unknown_engine_id_error(  # noqa: E501
         self, fresh_snmpd, open_proxy, security_level, operation
     ):
         await _discover_engine_id(fresh_snmpd, open_proxy, security_level)
@@ -153,7 +153,7 @@ class TestAgentProxyWithGivenEngineId:
     @pytest.mark.parametrize("operation", OPERATIONS)
     @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
     @pytest_twisted.ensureDeferred
-    async def test_when_engine_id_is_stale_and_the_real_one_is_unknown_then_it_should_raise_unknown_engine_id_error(
+    async def test_when_engine_id_is_stale_and_the_real_one_is_unknown_then_it_should_raise_unknown_engine_id_error(  # noqa: E501
         self, fresh_snmpd, open_proxy, security_level, operation
     ):
         args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
@@ -166,7 +166,7 @@ class TestAgentProxyWithGivenEngineId:
     )
     @pytest.mark.parametrize("security_level", ["authNoPriv", "authPriv"])
     @pytest_twisted.ensureDeferred
-    async def test_when_engine_id_is_stale_and_the_real_one_is_unknown_to_old_net_snmp_then_it_should_time_out(
+    async def test_when_engine_id_is_stale_and_the_real_one_is_unknown_to_old_net_snmp_then_it_should_time_out(  # noqa: E501
         self, fresh_snmpd, open_proxy, security_level
     ):
         args = fresh_snmpd.v3_args(security_level) + ("-e", STALE_ENGINE_ID)
@@ -207,7 +207,7 @@ class TestAgentProxyOutsideTheTimeWindow:
             await result
 
     @pytest_twisted.ensureDeferred
-    async def test_given_a_request_failed_by_another_requests_report_when_it_times_out_then_it_should_log_no_errors(
+    async def test_given_a_request_failed_by_another_requests_report_when_it_times_out_then_it_should_log_no_errors(  # noqa: E501
         self, out_of_time_window_agent, open_proxy, logged_errors
     ):
         """A report that does not tell which request it is about fails every
