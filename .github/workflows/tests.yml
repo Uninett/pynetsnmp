@@ -42,4 +42,4 @@ jobs:
           uv pip install --system tox tox-uv tox-gh-actions coverage
 
       - name: Run tests
-        run: uv run --group test pytest -v
+        run: tox
