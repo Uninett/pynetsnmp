@@ -41,6 +41,10 @@ test = [
     "pytest-cov",
     "pytest-twisted",
 ]
+dev = [
+    "tox",
+    "tox-uv",
+]
 
 [tool.coverage.report]
 # Regexes for lines to exclude from consideration
